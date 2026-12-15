@@ -38,7 +38,7 @@ header h1{font-size:17px;margin:0}header a,header button{background:rgba(255,255
 .ev.in .bd{color:#15803d}.ev.stage .bd{font-weight:700}
 @media(max-width:700px){.col{flex-basis:80vw}.sum{margin-left:0}}
 </style></head><body>
-<header><h1>Sales Pipeline</h1><a href="import.html">Import leads from Excel</a><button id="newBtn">+ New lead</button><a href="leads.html">Lead Board</a><span id="who" style="font-size:12px;opacity:.85;margin-left:auto"></span></header>
+<header><h1>Sales Pipeline</h1><a href="today.html">Today</a><a href="import.html">Import leads from Excel</a><button id="newBtn">+ New lead</button><a href="leads.html">Lead Board</a><span id="who" style="font-size:12px;opacity:.85;margin-left:auto"></span></header>
 <div class="ctl">
   <select id="rep"><option value="all">All reps</option><option value="me">My leads</option></select>
   <select id="list"><option value="all">All sources &amp; lists</option></select>
@@ -56,6 +56,7 @@ const SB_KEY="sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
 const sb=supabase.createClient(SB_URL,SB_KEY);
 const STAGES=[["new","New","#94a3b8"],["contacted","Contacted","#2e86de"],["replied","Replied","#0ea5e9"],["quoted","Quoted","#8b5cf6"],["invoiced","Invoiced","#f59e0b"],["won","Won","#16a34a"],["lost","Lost","#b91c1c"]];
 const SN=Object.fromEntries(STAGES.map(s=>[s[0],s[1]]));
+const CADS={none:"No cadence",new:"New lead (5 touches / 30 days)",quote:"Quote follow-up (4 touches / 3 weeks)",invoice:"Payment follow-up (3 touches / 2 weeks)"};
 const LOST_REASONS=["No reply","Price","Bought elsewhere","Item not available","Needs in-date only","Wrong contact","Not a buyer","Other"];
 const PAGE=60; let LEADS=[],REPS=[],ME=null,MYREP=null,SHOW={};
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -126,6 +127,9 @@ async function openLead(id){
   <div class="row"><div><label>Stage</label><select id="f_stage">${STAGES.map(s=>`<option value="${s[0]}" ${s[0]===(l.stage||"new")?"selected":""}>${s[1]}</option>`).join("")}</select></div>
   <div><label>Owner</label><select id="f_owner_rep_id">${repOptions(isNew?MYREP?.id:l.owner_rep_id)}</select></div>
   <div><label>Next follow-up</label><input id="f_next_followup" type="date" value="${esc(l.next_followup)}"></div></div>
+  <div class="row"><div><label>Next step</label><input id="f_next_action" value="${esc(l.next_action)}" placeholder="e.g. Send quote"></div>
+  <div><label>Automatic follow-ups</label><select id="f_cadence">${Object.entries(CADS).map(([k,v])=>`<option value="${k}" ${k===(l.cadence||(isNew?"new":"none"))?"selected":""}>${v}</option>`).join("")}</select></div></div>
+  ${l.cadence&&l.cadence!=="none"?`<div class="mt">Step ${(l.cadence_step||0)+1} of the ${esc(CADS[l.cadence]||l.cadence)} cadence. Sending the next email or WhatsApp moves it on automatically.</div>`:""}
   <div id="lostRow" style="display:${l.stage==="lost"?"block":"none"}"><label>Lost reason</label><select id="f_lost_reason">${LOST_REASONS.map(r=>`<option ${r===l.lost_reason?"selected":""}>${r}</option>`).join("")}</select></div>
   <label>Notes</label><textarea id="f_notes" rows="3">${esc(l.notes)}</textarea>
   <div class="btns"><button class="btn pri" id="save">Save</button>${isNew?"":`<button class="btn" id="addNote">Add note</button><button class="btn" id="addCall">Log a call</button>`}<button class="btn" id="close">Close</button></div>
@@ -134,8 +138,8 @@ async function openLead(id){
   $("#f_stage").onchange=e=>$("#lostRow").style.display=e.target.value==="lost"?"block":"none";
   $("#close").onclick=()=>ov.remove(); ov.onclick=e=>{if(e.target===ov)ov.remove();};
   $("#save").onclick=async()=>{
-    const d={}; ["customer_name","company","customer_email","phone","country","item_interest","notes","stage","next_followup","est_value","owner_rep_id","lost_reason"].forEach(k=>{const v=$("#f_"+k).value.trim();d[k]=v===""?null:v;});
-    if(d.stage!=="lost")d.lost_reason=null; if(!d.customer_name&&!d.customer_email&&!d.phone)return alert("Enter a name, email or phone.");
+    const d={}; ["customer_name","company","customer_email","phone","country","item_interest","notes","stage","next_followup","est_value","owner_rep_id","lost_reason","next_action","cadence"].forEach(k=>{const v=$("#f_"+k).value.trim();d[k]=v===""?null:v;});
+    if(d.stage!=="lost")d.lost_reason=null; if(!d.cadence)d.cadence="none"; if(!d.customer_name&&!d.customer_email&&!d.phone)return alert("Enter a name, email or phone.");
     let r; if(isNew){d.source="manual";d.created_by=ME;r=await sb.from("active_leads").insert(d).select("id").single(); if(!r.error)await sb.from("active_lead_events").insert({lead_id:r.data.id,kind:"created",body:"Lead created by hand",rep:ME,source:"manual"});}
     else r=await sb.from("active_leads").update(d).eq("id",l.id);
     if(r.error)return alert(r.error.message.includes("open_email")||r.error.message.includes("open_phone")?"There is already an open lead with this email or phone.":r.error.message);
@@ -162,6 +166,7 @@ async function start(){
   ["rep","list","quiet","due","mr","closed"].forEach(id=>document.getElementById(id).onchange=()=>{SHOW={};render();}); document.getElementById("q").oninput=render;
   document.getElementById("newBtn").onclick=()=>openLead(null);
   await loadAll(); setInterval(loadAll,120000);
+  const m=location.hash.match(/^#lead=([0-9a-f-]{36})$/i); if(m&&LEADS.some(x=>x.id===m[1]))openLead(m[1]);
 }
 start();
 </script><script>window.__SMFEAT="pipeline"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>

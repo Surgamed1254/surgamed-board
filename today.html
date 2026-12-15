@@ -1,0 +1,191 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SurgaMed — My Day</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<style>
+:root{--b:#1f4e78;--bg:#f4f6f9;--line:#e2e8f0;--mut:#64748b;--red:#b91c1c;--grn:#15803d;--acc:#d6127e}
+*{box-sizing:border-box;font-family:Arial,Helvetica,sans-serif}
+body{margin:0;background:var(--bg);color:#1a2330}
+header{background:var(--b);color:#fff;padding:10px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header h1{font-size:17px;margin:0}header a,header button{background:rgba(255,255,255,.16);color:#fff;border:0;padding:5px 11px;border-radius:999px;text-decoration:none;font-size:12px;font-weight:600;cursor:pointer}
+header a.on{background:#fff;color:var(--b)}
+.ctl{display:flex;gap:8px;padding:10px 16px;flex-wrap:wrap;align-items:center;background:#fff;border-bottom:1px solid var(--line)}
+.ctl select{padding:7px 9px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px}
+main{max-width:1240px;margin:0 auto;padding:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.stat{background:#fff;border-radius:10px;padding:12px 14px;border:1px solid var(--line)}
+.stat b{display:block;font-size:28px;line-height:1.1}.stat span{font-size:12px;color:var(--mut)}
+.stat.hot b{color:var(--acc)}
+.cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:16px}
+.box h2{font-size:15px;margin:0 0 8px;display:flex;justify-content:space-between}
+.box h2 small{color:var(--mut);font-weight:400}
+.it{padding:10px 0;border-bottom:1px solid var(--line)}.it:last-child{border-bottom:0}
+.it .nm{font-weight:700;font-size:14px;cursor:pointer;color:var(--b)}.it .co{color:var(--mut);font-size:12px}
+.it .na{font-size:13px;margin:3px 0}.it .na b{color:#1a2330}
+.late{color:var(--red);font-weight:700}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.btn{padding:6px 11px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;font-weight:600;font-size:12px;cursor:pointer}
+.btn.pri{background:var(--b);color:#fff;border-color:var(--b)}.btn.acc{background:var(--acc);color:#fff;border-color:var(--acc)}
+.empty{color:var(--mut);font-size:13px;padding:14px 0;text-align:center}
+.tag{border-radius:9px;padding:1px 6px;font-size:10px;font-weight:700;background:#eef4ff;color:#1d4ed8}
+.ov{position:fixed;inset:0;background:rgba(16,32,48,.45);display:flex;align-items:center;justify-content:center;z-index:50}
+.dlg{background:#fff;border-radius:12px;width:min(680px,96vw);max-height:92vh;overflow:auto;padding:16px 18px}
+.dlg h3{margin:0 0 8px}.dlg label{display:block;font-size:11px;font-weight:700;color:var(--mut);margin:10px 0 3px}
+.dlg input,.dlg select,.dlg textarea{width:100%;padding:7px 9px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px}
+.dlg textarea{min-height:220px}
+.row{display:flex;gap:10px}.row>div{flex:1}
+.ms{font-size:12px;color:var(--mut);margin:2px 0}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1a2330;color:#fff;padding:9px 16px;border-radius:8px;display:none;z-index:60;font-size:13px}
+</style></head><body>
+<header><h1>My Day</h1><a href="today.html" class="on">Today</a><a href="pipeline.html">Pipeline</a><a href="import.html">Import leads</a><a href="leads.html">Lead Board</a><span id="who" style="font-size:12px;opacity:.85;margin-left:auto"></span></header>
+<div class="ctl"><select id="rep"><option value="all">All reps</option><option value="me">My leads</option></select><span id="sum" style="font-size:12px;color:var(--mut)"></span></div>
+<main id="main"><div class="empty">Loading…</div></main>
+<div id="toast"></div>
+<script>
+const SB_URL="https://ecjemcrpbzeocoiwslcu.supabase.co";
+const SB_KEY="sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
+const sb=supabase.createClient(SB_URL,SB_KEY);
+const SN={new:"New",contacted:"Contacted",replied:"Replied",quoted:"Quoted",invoiced:"Invoiced",won:"Won",lost:"Lost"};
+const CAD={none:"No cadence",new:"New lead (5 touches / 30 days)",quote:"Quote follow-up (4 touches / 3 weeks)",invoice:"Payment follow-up (3 touches / 2 weeks)"};
+let LEADS=[],REPS=[],ME=null,MYREP=null,MATCH={};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>n==null||n===""?"":"$"+Number(n).toLocaleString(undefined,{maximumFractionDigits:0});
+const pad=n=>String(n).padStart(2,"0");
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());};
+const addDays=(s,n)=>{const[y,m,d]=s.split("-").map(Number);const t=new Date(y,m-1,d+n);return t.getFullYear()+"-"+pad(t.getMonth()+1)+"-"+pad(t.getDate());};
+const diff=(a,b)=>{const p=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d);};return Math.round((p(b)-p(a))/864e5);};
+const nice=s=>{if(!s)return"no date";const n=diff(today(),s);return n===0?"today":n===1?"tomorrow":n<0?(-n)+(n===-1?" day":" days")+" overdue":"in "+n+" days";};
+function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",3000);}
+function isAllowed(e){e=(e||"").toLowerCase().trim();return !!e&&e.endsWith("@surgamed.com");}
+const first=l=>(l.customer_name||"").trim().split(/\s+/)[0]||"there";
+const repSig=()=>MYREP?MYREP.name+" with SurgaMed":"SurgaMed sales";
+
+const TPL={
+ intro:{name:"Intro",subj:"Surgical supply — SurgaMed",body:"Hi {first},\n\nThis is {rep}, a surgical and medical supply company in Lakewood, NJ. We carry surplus, short-dated and in-date surgical inventory well below list.\n\n{interest}Send me anything you're sourcing and I'll check it against our stock.\n\nThanks,\n{rep}"},
+ check:{name:"Check-in",subj:"Following up",body:"Hi {first},\n\nJust following up on my last note — anything on your list I can check for you this week?\n\n{rep}"},
+ quote:{name:"Quote follow-up",subj:"Your quote from SurgaMed",body:"Hi {first},\n\nFollowing up on the quote I sent. I'm happy to adjust quantities or hold the stock for you — how would you like to proceed?\n\n{rep}"},
+ pay:{name:"Payment reminder",subj:"Invoice from SurgaMed",body:"Hi {first},\n\nA quick reminder on the invoice I sent over. Once it's paid we'll ship right away. Let me know if you need anything changed on it.\n\n{rep}"},
+ stock:{name:"In stock for you",subj:"Items you were looking for are in stock",body:"Hi {first},\n\nWe have these in stock now that match what you were looking for:\n{matches}\n\nWant me to hold any of them for you?\n\n{rep}"},
+ last:{name:"Last touch",subj:"Closing the loop",body:"Hi {first},\n\nI don't want to crowd your inbox, so I'll close this out for now. If anything comes up that you need sourced, just reply here.\n\n{rep}"},
+ reply:{name:"Reply",subj:"Re:",body:"Hi {first},\n\n\n\n{rep}"}
+};
+function tplFor(l){const a=(l.next_action||"").toLowerCase();
+ if(a.includes("reply"))return["reply",a.includes("whatsapp")?"whatsapp":"email"];
+ if(a.includes("payment"))return["pay","email"];
+ if(a.includes("quote"))return["quote",a.includes("whatsapp")?"whatsapp":"email"];
+ if(a.includes("intro"))return["intro","email"];
+ if(a.includes("last"))return["last","email"];
+ return["check",a.includes("whatsapp")?"whatsapp":"email"];}
+function matchLines(ms){return (ms||[]).slice(0,10).map(m=>`• ${m.name||m.ref}${m.mfg?" ("+m.mfg+")":""}${m.ref?" ref "+m.ref:""}${m.exp_date?" — exp "+m.exp_date:""}${m.qty?" — qty "+m.qty:""}`).join("\n")||"• (nothing matching in stock right now)";}
+function fill(t,l,ms){return t.replaceAll("{first}",first(l)).replaceAll("{rep}",repSig()).replaceAll("{company}",l.company||"your team")
+ .replaceAll("{interest}",l.item_interest?"I saw you were looking for "+l.item_interest+". ":"").replaceAll("{matches}",matchLines(ms));}
+
+/* ---------- data ---------- */
+async function loadAll(){
+  let out=[],from=0;
+  while(true){const {data,error}=await sb.from("crm_pipeline_cards").select("*").not("stage","in","(won,lost)").order("next_followup",{ascending:true,nullsFirst:true}).range(from,from+999);
+    if(error){document.getElementById("main").innerHTML=`<div class="empty">Couldn't load leads: ${esc(error.message)}</div>`;return;}
+    out=out.concat(data); if(data.length<1000)break; from+=1000;}
+  LEADS=out; render(); loadMatches();
+}
+async function loadMatches(){
+  const ls=mine().filter(l=>l.item_interest&&!(l.id in MATCH)).slice(0,40);
+  for(const l of ls){const {data}=await sb.rpc("crm_stock_matches",{q:l.item_interest,lim:10});MATCH[l.id]=data||[];}
+  if(ls.length)render();
+}
+function mine(){const r=document.getElementById("rep").value;return LEADS.filter(l=>r==="all"||(r==="me"?l.owner_rep_id===MYREP?.id:String(l.owner_rep_id)===r));}
+
+/* ---------- render ---------- */
+function item(l,extra){
+  const late=l.next_followup&&l.next_followup<today();
+  return `<div class="it"><div class="nm" data-open="${l.id}">${esc(l.customer_name||l.customer_email||l.phone||"(no name)")}</div>
+  <div class="co">${esc(l.company||"")}${l.country?" · "+esc(l.country):""} · ${esc(SN[l.stage]||l.stage)} · ${esc((l.owner_name||"Unassigned").split(" ")[0])}${l.item_interest?" · wants "+esc(l.item_interest):""}</div>
+  ${extra||""}</div>`;
+}
+function fuItem(l){
+  const late=l.next_followup&&l.next_followup<today();const[t,ch]=tplFor(l);
+  return item(l,`<div class="na"><b>${esc(l.next_action||"Follow up")}</b> · <span class="${late?"late":""}">${esc(nice(l.next_followup))}</span>${l.cadence&&l.cadence!=="none"?` <span class="tag">step ${l.cadence_step+1} · ${esc((CAD[l.cadence]||"").split(" (")[0])}</span>`:""}</div>
+  <div class="acts"><button class="btn acc" data-compose="${l.id}" data-t="${t}" data-ch="${ch}">${/call/i.test(l.next_action||"")?"Call notes":"Write it"}</button>
+  <button class="btn" data-done="${l.id}">Done</button><button class="btn" data-snz="${l.id}" data-n="1">+1 day</button><button class="btn" data-snz="${l.id}" data-n="3">+3 days</button><button class="btn" data-snz="${l.id}" data-n="7">+1 week</button></div>`);
+}
+function render(){
+  const t=today(),L=mine();
+  const due=L.filter(l=>l.next_followup&&l.next_followup<=t).sort((a,b)=>a.next_followup.localeCompare(b.next_followup));
+  const week=L.filter(l=>l.next_followup&&l.next_followup>t&&diff(t,l.next_followup)<=7).length;
+  const cracks=[];for(const l of L){
+    if(!l.owner_rep_id)cracks.push([l,"No rep assigned"]);
+    else if(!l.next_followup)cracks.push([l,"No next step"]);
+    else if(diff(l.next_followup,t)>3)cracks.push([l,"Follow-up "+diff(l.next_followup,t)+" days overdue"]);
+    else if(l.gone_quiet)cracks.push([l,"Gone quiet — no reply in 7+ days"]);}
+  const stock=L.filter(l=>(MATCH[l.id]||[]).length);
+  const replies=due.filter(l=>/reply/i.test(l.next_action||""));
+  document.getElementById("sum").textContent=`${L.length} open leads`;
+  document.getElementById("main").innerHTML=`
+  <div class="stats"><div class="stat hot"><b>${due.length}</b><span>Follow-ups due or overdue</span></div>
+  <div class="stat ${replies.length?"hot":""}"><b>${replies.length}</b><span>Replies waiting on you</span></div>
+  <div class="stat"><b>${week}</b><span>Coming up this week</span></div>
+  <div class="stat ${cracks.length?"hot":""}"><b>${cracks.length}</b><span>Falling through the cracks</span></div>
+  <div class="stat"><b>${stock.length}</b><span>Leads with matching stock</span></div></div>
+  <div class="cols"><div><div class="box"><h2>Follow-ups <small>replies first, then oldest</small></h2>
+  ${due.length?[...replies,...due.filter(l=>!replies.includes(l))].map(fuItem).join(""):`<div class="empty">Nothing due. ${week?week+" coming up this week.":""}</div>`}</div></div>
+  <div><div class="box"><h2>Falling through the cracks <small>${cracks.length}</small></h2>
+  ${cracks.length?cracks.slice(0,40).map(([l,why])=>item(l,`<div class="na late">${esc(why)}</div><div class="acts"><button class="btn" data-open="${l.id}">Fix</button>${!l.next_followup?`<button class="btn" data-snz="${l.id}" data-n="0">Follow up today</button>`:""}</div>`)).join(""):'<div class="empty">Every open lead has an owner and a next step.</div>'}</div>
+  <div class="box"><h2>In stock for your leads <small>DotMed + Medstock</small></h2>
+  ${stock.length?stock.slice(0,30).map(l=>item(l,`${MATCH[l.id].slice(0,3).map(m=>`<div class="ms">• ${esc(m.name||m.ref)} · ${esc(m.src)}${m.exp_date?" · exp "+esc(m.exp_date):""}${m.qty?" · qty "+esc(m.qty):""}</div>`).join("")}<div class="acts"><button class="btn acc" data-compose="${l.id}" data-t="stock" data-ch="email">Offer ${MATCH[l.id].length>1?"these":"this"}</button></div>`)).join(""):'<div class="empty">No matches yet. Fill in "Looking for" on leads to get matches.</div>'}</div></div></div>`;
+}
+
+/* ---------- actions ---------- */
+async function logTouch(l,kind,body){
+  const {error}=await sb.from("active_lead_events").insert({lead_id:l.id,kind,body,rep:ME,rep_id:MYREP?.id||null,source:"manual",direction:"out",ts:new Date().toISOString()});
+  if(error){alert(error.message);return false;}return true;
+}
+async function done(l){
+  const a=(l.next_action||"").toLowerCase();const kind=a.includes("call")?"call":a.includes("whatsapp")?"whatsapp":"email";
+  if(await logTouch(l,kind,"Follow-up done: "+(l.next_action||"check-in"))){toast("Done — next step scheduled");loadAll();}
+}
+async function snooze(l,n){const {error}=await sb.from("active_leads").update({next_followup:addDays(today(),n),next_action:l.next_action||"Follow up"}).eq("id",l.id);if(error)return alert(error.message);toast(n?"Moved to "+nice(addDays(today(),n)):"Set for today");loadAll();}
+function compose(l,t,ch){
+  const ms=MATCH[l.id]; const ov=document.createElement("div"); ov.className="ov";
+  ov.innerHTML=`<div class="dlg"><h3>${esc(l.customer_name||l.company||"Lead")}</h3><div class="ms">${esc(l.customer_email||"no email")} · ${esc(l.phone||"no phone")}</div>
+  <div class="row"><div><label>Template</label><select id="ct">${Object.entries(TPL).map(([k,v])=>`<option value="${k}" ${k===t?"selected":""}>${v.name}</option>`).join("")}</select></div>
+  <div><label>Channel</label><select id="cc"><option value="email" ${ch==="email"?"selected":""}>Email</option><option value="whatsapp" ${ch==="whatsapp"?"selected":""}>WhatsApp</option><option value="call" ${ch==="call"?"selected":""}>Call</option></select></div></div>
+  <label>Subject</label><input id="cs"><label>Message / call notes</label><textarea id="cb"></textarea>
+  <div class="acts" id="cl"></div>
+  <div class="ms">Send it from Outlook or WhatsApp as usual — the board picks it up and schedules the next follow-up. “Log as done” is for calls or anything sent outside those.</div>
+  <div class="acts" style="justify-content:flex-end;margin-top:10px"><button class="btn" id="cx">Close</button><button class="btn" id="cp">Copy text</button><button class="btn pri" id="cg">Log as done</button></div></div>`;
+  document.body.appendChild(ov); const $=s=>ov.querySelector(s);
+  const set=()=>{const T=TPL[$("#ct").value];$("#cs").value=fill(T.subj,l,ms);$("#cb").value=fill(T.body,l,ms);links();};
+  const links=()=>{const s=$("#cs").value,b=$("#cb").value,ph=String(l.phone||"").replace(/\D/g,"");const L=[];
+    if(l.customer_email)L.push(`<a class="btn pri" target="_blank" href="mailto:${encodeURIComponent(l.customer_email)}?subject=${encodeURIComponent(s)}&body=${encodeURIComponent(b)}">Open in Outlook</a>`);
+    if(ph)L.push(`<a class="btn pri" target="_blank" href="https://wa.me/${ph}?text=${encodeURIComponent(b)}">Open in WhatsApp</a>`);
+    $("#cl").innerHTML=L.join("")||'<span class="ms">Add an email or phone on the lead to get one-click links.</span>';};
+  $("#ct").onchange=set;$("#cs").oninput=links;$("#cb").oninput=links;set();
+  $("#cx").onclick=()=>ov.remove();ov.onclick=e=>{if(e.target===ov)ov.remove();};
+  $("#cp").onclick=async()=>{try{await navigator.clipboard.writeText($("#cb").value);toast("Copied");}catch{toast("Select and copy the text");}};
+  $("#cg").onclick=async()=>{const k=$("#cc").value;const body=(k==="call"?"Call: ":($("#cs").value?$("#cs").value+" — ":""))+$("#cb").value.slice(0,500);if(await logTouch(l,k,body)){ov.remove();toast("Logged — next step scheduled");loadAll();}};
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-open],[data-compose],[data-done],[data-snz]");if(!b)return;const id=b.dataset.open||b.dataset.compose||b.dataset.done||b.dataset.snz;const l=LEADS.find(x=>x.id===id);if(!l)return;
+  if(b.dataset.compose)return compose(l,b.dataset.t,b.dataset.ch);
+  if(b.dataset.done)return done(l);
+  if(b.dataset.snz)return snooze(l,+b.dataset.n);
+  if(b.dataset.open)location.href="pipeline.html#lead="+id;
+});
+
+/* ---------- auth ---------- */
+function showGate(msg){document.getElementById("main").innerHTML=`<div style="text-align:center;padding:40px"><p>${esc(msg||"Sign in with your SurgaMed Microsoft account to continue.")}</p><button class="btn pri" id="ms">Sign in with Microsoft</button></div>`;
+  document.getElementById("ms").onclick=()=>sb.auth.signInWithOAuth({provider:"azure",options:{scopes:"openid profile email",redirectTo:location.origin+location.pathname}});}
+async function start(){
+  const {data:{session}}=await sb.auth.getSession(); if(!session)return showGate();
+  ME=(session.user.email||"").toLowerCase(); if(!isAllowed(ME)){await sb.auth.signOut();return showGate("The account "+ME+" is not authorised for this page.");}
+  const {data:reps}=await sb.from("reps").select("id,name,email,role").is("deleted_at",null).order("name");
+  REPS=(reps||[]).filter(r=>r.email&&!/^(orders|ari\.inventory)@/.test(r.email)); MYREP=REPS.find(r=>(r.email||"").toLowerCase()===ME)||null;
+  document.getElementById("who").textContent=MYREP?MYREP.name:ME;
+  const rs=document.getElementById("rep"); REPS.forEach(r=>rs.insertAdjacentHTML("beforeend",`<option value="${r.id}">${esc(r.name)}</option>`));
+  if(MYREP&&MYREP.role!=="owner")rs.value="me";
+  rs.onchange=()=>{render();loadMatches();};
+  await loadAll(); setInterval(loadAll,120000);
+}
+start();
+</script><script>window.__SMFEAT="today"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>
