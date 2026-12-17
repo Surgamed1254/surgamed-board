@@ -12,6 +12,10 @@ window.CRM = (function () {
   const addDays = (s, n) => { const [y, m, d] = s.split("-").map(Number); const t = new Date(y, m - 1, d + n); return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); };
   const dshort = t => t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" }) : "";
   const daysSince = t => t ? Math.floor((Date.now() - new Date(t)) / 864e5) : null;
+  function uomFmt(raw){let s=String(raw||"").toUpperCase().replace(/\s+/g,"");if(!s||s==="-"||s==="/-")return"";
+  s=s.replace(/OPENBOX|OPENBX/,"OPEN BX").replace(/BOX/g,"BX").replace(/EACH/g,"EA").replace(/CASE/g,"CS").replace(/PACK|PKG/g,"PK");
+  let m=s.match(/^(\d+)\/(BX|EA|CS|PK)$/);if(m)s=m[2]+"/"+m[1];
+  s=s.replace(/\/-$/,"").replace(/^(BX|CS|PK)(\d+)$/,"$1/$2").replace(/^EA(\/1){1,2}$/,"EA");return s;}
   function toast(m) { let t = document.getElementById("crm-toast"); if (!t) { t = document.createElement("div"); t.id = "crm-toast"; document.body.appendChild(t); } t.textContent = m; t.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = "none", 3000); }
   function header(title, active) {
     const h = document.querySelector("header");
@@ -36,5 +40,5 @@ window.CRM = (function () {
     const w = document.getElementById("who"); if (w) w.textContent = MYREP ? MYREP.name : ME;
     return { ME, MYREP, REPS, isMgr };
   }
-  return { sb, esc, money, today, addDays, dshort, daysSince, toast, header, start };
+  return { sb, esc, uomFmt, money, today, addDays, dshort, daysSince, toast, header, start };
 })();

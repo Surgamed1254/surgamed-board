@@ -60,6 +60,10 @@ const nice=s=>{if(!s)return"no date";const n=diff(today(),s);return n===0?"today
 function toast(m){const t=document.getElementById("toast");t.textContent=m;t.style.display="block";clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display="none",3000);}
 function isAllowed(e){e=(e||"").toLowerCase().trim();return !!e&&e.endsWith("@surgamed.com");}
 const first=l=>(l.customer_name||"").trim().split(/\s+/)[0]||"there";
+function uomFmt(raw){let s=String(raw||"").toUpperCase().replace(/\s+/g,"");if(!s||s==="-"||s==="/-")return"";
+  s=s.replace(/OPENBOX|OPENBX/,"OPEN BX").replace(/BOX/g,"BX").replace(/EACH/g,"EA").replace(/CASE/g,"CS").replace(/PACK|PKG/g,"PK");
+  let m=s.match(/^(\d+)\/(BX|EA|CS|PK)$/);if(m)s=m[2]+"/"+m[1];
+  s=s.replace(/\/-$/,"").replace(/^(BX|CS|PK)(\d+)$/,"$1/$2").replace(/^EA(\/1){1,2}$/,"EA");return s;}
 const repSig=()=>MYREP?MYREP.name+" with SurgaMed":"SurgaMed sales";
 
 const TPL={
@@ -78,7 +82,7 @@ function tplFor(l){const a=(l.next_action||"").toLowerCase();
  if(a.includes("intro"))return["intro","email"];
  if(a.includes("last"))return["last","email"];
  return["check",a.includes("whatsapp")?"whatsapp":"email"];}
-function matchLines(ms){return (ms||[]).slice(0,10).map(m=>`• ${m.name||m.ref}${m.mfg?" ("+m.mfg+")":""}${m.ref?" ref "+m.ref:""}${m.exp_date?" — exp "+m.exp_date:""}${m.qty?" — qty "+m.qty:""}`).join("\n")||"• (nothing matching in stock right now)";}
+function matchLines(ms){return (ms||[]).slice(0,10).map(m=>`• ${m.name||m.ref}${m.mfg?" ("+m.mfg+")":""}${m.ref?" ref "+m.ref:""}${m.exp_date?" — exp "+m.exp_date:""}${m.qty?" — qty "+m.qty:""}${m.uom?" "+uomFmt(m.uom):""}${m.price?" — $"+Number(m.price).toLocaleString()+(m.uom?" per "+uomFmt(m.uom):""):""}`).join("\n")||"• (nothing matching in stock right now)";}
 function fill(t,l,ms){return t.replaceAll("{first}",first(l)).replaceAll("{rep}",repSig()).replaceAll("{company}",l.company||"your team")
  .replaceAll("{interest}",l.item_interest?"I saw you were looking for "+l.item_interest+". ":"").replaceAll("{matches}",matchLines(ms));}
 
@@ -133,7 +137,7 @@ function render(){
   <div><div class="box"><h2>Falling through the cracks <small>${cracks.length}</small></h2>
   ${cracks.length?cracks.slice(0,40).map(([l,why])=>item(l,`<div class="na late">${esc(why)}</div><div class="acts"><button class="btn" data-open="${l.id}">Fix</button>${!l.next_followup?`<button class="btn" data-snz="${l.id}" data-n="0">Follow up today</button>`:""}</div>`)).join(""):'<div class="empty">Every open lead has an owner and a next step.</div>'}</div>
   <div class="box"><h2>In stock for your leads <small>DotMed + Medstock</small></h2>
-  ${stock.length?stock.slice(0,30).map(l=>item(l,`${MATCH[l.id].slice(0,3).map(m=>`<div class="ms">• ${esc(m.name||m.ref)} · ${esc(m.src)}${m.exp_date?" · exp "+esc(m.exp_date):""}${m.qty?" · qty "+esc(m.qty):""}</div>`).join("")}<div class="acts"><button class="btn acc" data-compose="${l.id}" data-t="stock" data-ch="email">Offer ${MATCH[l.id].length>1?"these":"this"}</button></div>`)).join(""):'<div class="empty">No matches yet. Fill in "Looking for" on leads to get matches.</div>'}</div></div></div>`;
+  ${stock.length?stock.slice(0,30).map(l=>item(l,`${MATCH[l.id].slice(0,3).map(m=>`<div class="ms">• ${esc(m.name||m.ref)} · ${esc(m.src)}${m.exp_date?" · exp "+esc(m.exp_date):""}${m.qty?" · qty "+esc(m.qty):""} · ${m.uom?esc(uomFmt(m.uom)):'<span class="late">UOM missing</span>'}</div>`).join("")}<div class="acts"><button class="btn acc" data-compose="${l.id}" data-t="stock" data-ch="email">Offer ${MATCH[l.id].length>1?"these":"this"}</button></div>`)).join(""):'<div class="empty">No matches yet. Fill in "Looking for" on leads to get matches.</div>'}</div></div></div>`;
 }
 
 /* ---------- actions ---------- */

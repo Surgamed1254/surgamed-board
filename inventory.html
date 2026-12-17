@@ -8,6 +8,7 @@
 <div class="ctl">
   <input id="q" type="search" placeholder="Search item, manufacturer, ref / SKU" style="min-width:260px">
   <select id="src"><option value="SurgaMed">SurgaMed (DotMed)</option><option value="ShortDated Surgical">ShortDated Surgical (DotMed)</option><option value="Medstock">Medstock</option></select>
+  <label><input type="checkbox" id="nouom"> Missing UOM only</label>
   <select id="exp"><option value="">Any expiry</option><option value="90">Expiring within 90 days</option><option value="in">In date only</option></select>
   <span class="mut" id="sum"></span>
 </div>
@@ -15,21 +16,24 @@
 <script src="crm-common.js"></script>
 <script>
 {
-const {sb,esc,money,today,addDays,toast}=CRM; CRM.header("Inventory","inventory.html");
+const {sb,esc,money,today,addDays,toast,uomFmt}=CRM; CRM.header("Inventory","inventory.html");
 const main=document.getElementById("main"); let U=null,ROWS=[],PAGE=0,DONE=false; const N=100;
 const S=()=>document.getElementById("src").value;
 // every word must appear in at least one of the columns
-const allWords=(s,cols)=>`and(${s.split(/\s+/).filter(Boolean).map(w=>`or(${cols.map(c=>`${c}.ilike.*${w}*`).join(",")})`).join(",")})`;
+const words=(s,cols)=>s.split(/\s+/).filter(Boolean).map(w=>`or(${cols.map(c=>`${c}.ilike.*${w}*`).join(",")})`);
 function query(){
-  const s=document.getElementById("q").value.trim().replace(/[,%()]/g," "),ex=document.getElementById("exp").value,t=today();
-  let q;
+  const s=document.getElementById("q").value.trim().replace(/[,%()*"]/g," "),ex=document.getElementById("exp").value,t=today(),nouom=document.getElementById("nouom").checked;
+  let q,ors=[];
   if(S()==="Medstock"){
-    q=sb.from("medstock_inventory").select("id,description,manufacturer,ref,lot,exp_date,quantity,dmp,tab,location",{count:"exact"}).eq("active",true);
-    if(s)q=q.or(allWords(s,["description","manufacturer","ref"]));
+    q=sb.from("medstock_inventory").select("id,description,manufacturer,ref,lot,exp_date,quantity,dmp,tab,location,package_type,qty_in_package",{count:"exact"}).eq("active",true);
+    if(s)ors=words(s,["description","manufacturer","ref"]);
+    if(nouom)ors.push('or(package_type.is.null,package_type.eq."",qty_in_package.is.null,qty_in_package.eq."",qty_in_package.eq.-)');
   }else{
-    q=sb.from("listings").select("id,name,mfg,model,sku,exp_date,quantity,price,url,condition,updated_at",{count:"exact"}).eq("account",S()).eq("in_stock",true).eq("status","running");
-    if(s)q=q.or(allWords(s,["name","mfg","model","sku"]));
+    q=sb.from("listings").select("id,name,mfg,model,sku,exp_date,quantity,price,url,condition,updated_at,uom",{count:"exact"}).eq("account",S()).eq("in_stock",true).eq("status","running");
+    if(s)ors=words(s,["name","mfg","model","sku"]);
+    if(nouom)ors.push('or(uom.is.null,uom.eq."")');
   }
+  if(ors.length)q=q.or(`and(${ors.join(",")})`);
   if(ex==="90")q=q.gte("exp_date",t).lte("exp_date",addDays(t,90));
   if(ex==="in")q=q.gte("exp_date",t);
   return q.order("exp_date",{ascending:ex==="90",nullsFirst:false}).range(PAGE*N,PAGE*N+N-1);
@@ -37,19 +41,19 @@ function query(){
 async function load(reset){
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
   const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
-  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · ")}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||""}));
+  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-"}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",uom:uomFmt(r.uom)}));
   DONE=(data||[]).length<N;PAGE++;document.getElementById("sum").textContent=`${(count??ROWS.length).toLocaleString()} in stock`;render();
 }
 function render(){
   const t=today(),soon=addDays(t,90);
-  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div></td>
-  <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${esc(r.exp||"")}</td><td>${r.qty??""}</td><td>${money(r.price)}</td>
+  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div></td>
+  <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${esc(r.exp||"")}</td><td>${r.qty??""}</td><td style="white-space:nowrap">${r.uom?`<b>${esc(r.uom)}</b>${r.uomPartial?'<div class="mut">count per unit missing</div>':""}`:'<span class="pill due">UOM missing</span>'}</td><td>${money(r.price)}${r.price&&r.uom?`<div class="mut">per ${esc(r.uom)}</div>`:""}</td>
   <td style="white-space:nowrap"><button class="btn" data-buyers="${i}">Who wants it</button>${r.url&&/^https:\/\//.test(r.url)?` <a class="btn" target="_blank" rel="noopener" href="${esc(r.url)}">DotMed</a>`:""}</td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">Nothing in stock matches.</div>';
   const m=document.getElementById("more");if(m)m.onclick=()=>load(false);
 }
 async function buyers(r){
   const ref=(r.ref||"").trim(),words=(r.name||"").split(/\s+/).filter(w=>w.length>3).slice(0,3);
-  const ov=document.createElement("div");ov.className="ov";ov.innerHTML=`<div class="drw"><h2>Who wants: ${esc(r.name||r.ref)}</h2><div class="mut">${esc([r.mfg,ref&&"ref "+ref,r.exp&&"exp "+r.exp,r.qty&&"qty "+r.qty].filter(Boolean).join(" · "))}</div><button class="btn" id="cls" style="margin-top:8px">Close</button>
+  const ov=document.createElement("div");ov.className="ov";ov.innerHTML=`<div class="drw"><h2>Who wants: ${esc(r.name||r.ref)}</h2><div class="mut">${esc([r.mfg,ref&&"ref "+ref,r.exp&&"exp "+r.exp,r.qty&&"qty "+r.qty+(r.uom?" "+r.uom:" (UOM missing)")].filter(Boolean).join(" · "))}</div><button class="btn" id="cls" style="margin-top:8px">Close</button>
   <h3>Customers with an open want</h3><div id="w" class="mut">Searching…</div><h3>Open leads looking for it</h3><div id="l" class="mut">Searching…</div></div>`;
   document.body.appendChild(ov);const $=s=>ov.querySelector(s);$("#cls").onclick=()=>ov.remove();ov.onclick=e=>{if(e.target===ov)ov.remove();};
   const key=ref||words.join(" ");if(!key){$("#w").textContent="No ref to search on.";$("#l").textContent="";return;}
@@ -62,7 +66,7 @@ async function buyers(r){
 }
 main.addEventListener("click",e=>{const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
-document.getElementById("src").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);
+document.getElementById("src").onchange=()=>load(true);document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>
