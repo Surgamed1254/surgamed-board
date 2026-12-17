@@ -1,7 +1,12 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Inventory</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css">
+<link rel="stylesheet" href="crm.css?v=20261217c">
+<style>.thumb{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#f1f5f9;display:block}
+.nophoto{width:56px;height:56px;border-radius:8px;background:#f1f5f9;color:var(--mut);font-size:10px;display:flex;align-items:center;justify-content:center;text-align:center}
+.lightbox{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:zoom-out;padding:16px}
+.lightbox img{max-width:100%;max-height:calc(100vh - 90px);object-fit:contain;border-radius:6px}
+.lightbox .cap{color:#fff;font-size:14px;margin-top:10px;text-align:center}.lightbox button{position:absolute;top:14px;right:14px}</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 </head><body>
 <header></header>
@@ -13,8 +18,8 @@
   <span class="mut" id="sum"></span>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js"></script>
-<script src="cart.js"></script>
+<script src="crm-common.js?v=20261217c"></script>
+<script src="cart.js?v=20261217c"></script>
 <script>
 {
 const {sb,esc,money,today,addDays,toast,uomFmt}=CRM; CRM.header("Inventory","inventory.html");
@@ -26,7 +31,7 @@ function query(){
   const s=document.getElementById("q").value.trim().replace(/[,%()*"]/g," "),ex=document.getElementById("exp").value,t=today(),nouom=document.getElementById("nouom").checked;
   let q,ors=[];
   if(S()==="Medstock"){
-    q=sb.from("medstock_inventory").select("id,description,manufacturer,ref,lot,exp_date,quantity,dmp,tab,location,package_type,qty_in_package",{count:"exact"}).eq("active",true);
+    q=sb.from("medstock_inventory").select("id,description,manufacturer,ref,lot,exp_date,quantity,dmp,tab,location,package_type,qty_in_package,photo,dmid",{count:"exact"}).eq("active",true);
     if(s)ors=words(s,["description","manufacturer","ref"]);
     if(nouom)ors.push('or(package_type.is.null,package_type.eq."",qty_in_package.is.null,qty_in_package.eq."",qty_in_package.eq.-)');
   }else{
@@ -42,14 +47,31 @@ function query(){
 async function load(reset){
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
   const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
-  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-"}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",uom:uomFmt(r.uom),account:S()}));
+  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",uom:uomFmt(r.uom),account:S(),photo:/^https:\/\//.test(r.url||"")?r.url:"",dm:String(r.id)}));
+  await fillPhotos();
   DONE=(data||[]).length<N;PAGE++;document.getElementById("sum").textContent=`${(count??ROWS.length).toLocaleString()} in stock`;render();
+}
+
+// photos: the listing's own photo, else the board's photo table
+async function fillPhotos(){
+  const need=ROWS.filter(r=>r.account&&!r.photo&&!r.photoChecked).map(r=>(r.photoChecked=true,r.dm));
+  if(!need.length)return;
+  const {data}=await sb.from("listing_photos").select("id,url").in("id",need);
+  for(const p of data||[]){const r=ROWS.find(x=>x.dm===String(p.id)&&!x.photo);if(r&&/^https:\/\//.test(p.url||""))r.photo=p.url;}
+}
+// full-screen photo
+function bigPhoto(r){
+  const ov=document.createElement("div");ov.className="lightbox";ov.tabIndex=-1;
+  ov.innerHTML=`<img src="${esc(r.photo)}" alt="Photo of ${esc(r.ref||r.name||"item")}"><div class="cap">${esc([r.mfg,r.ref,r.name].filter(Boolean).join(" · "))}</div><button class="btn" aria-label="Close">✕ Close</button>`;
+  document.body.appendChild(ov);ov.focus();
+  const close=()=>{ov.remove();document.removeEventListener("keydown",k);};const k=e=>{if(e.key==="Escape")close();};
+  document.addEventListener("keydown",k);ov.onclick=close;
 }
 function render(){
   const t=today(),soon=addDays(t,90);
-  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div></td>
-  <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${esc(r.exp||"")}</td><td>${r.qty??""}</td><td style="white-space:nowrap">${r.uom?`<b>${esc(r.uom)}</b>${r.uomPartial?'<div class="mut">count per unit missing</div>':""}`:'<span class="pill due">UOM missing</span>'}</td><td>${money(r.price)}${r.price&&r.uom?`<div class="mut">per ${esc(r.uom)}</div>`:""}</td>
-  <td style="white-space:nowrap">${r.account?`<button class="btn acc" data-add="${i}">Add to cart</button> `:""}<button class="btn" data-buyers="${i}">Who wants it</button>${r.url&&/^https:\/\//.test(r.url)?` <a class="btn" target="_blank" rel="noopener" href="${esc(r.url)}">DotMed</a>`:""}</td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">Nothing in stock matches.</div>';
+  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy">`:'<div class="nophoto">No photo</div>'}</td><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div></td>
+  <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${/^2099/.test(r.exp||"")?'<span class="mut">No expiry</span>':esc(r.exp||"")}</td><td>${r.qty??""}</td><td style="white-space:nowrap">${r.uom?`<b>${esc(r.uom)}</b>${r.uomPartial?'<div class="mut">count per unit missing</div>':""}`:'<span class="pill due">UOM missing</span>'}</td><td>${money(r.price)}${r.price&&r.uom?`<div class="mut">per ${esc(r.uom)}</div>`:""}</td>
+  <td style="white-space:nowrap">${r.account?`<button class="btn acc" data-add="${i}">Add to cart</button> `:""}<button class="btn" data-buyers="${i}">Who wants it</button>${r.dm?` <a class="btn" target="_blank" rel="noopener" href="https://www.dotmed.com/listing/${esc(r.dm)}">DotMed #${esc(r.dm)}</a>`:""}</td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">Nothing in stock matches.</div>';
   const m=document.getElementById("more");if(m)m.onclick=()=>load(false);
 }
 async function buyers(r){
@@ -65,7 +87,7 @@ async function buyers(r){
   const {data:ls}=await sb.from("crm_pipeline_cards").select("id,customer_name,company,item_interest,owner_name,stage").not("stage","in","(won,lost)").ilike("item_interest","%"+key+"%").limit(20);
   $("#l").innerHTML=(ls||[]).length?ls.map(l=>`<div class="li"><a href="pipeline.html#lead=${l.id}">${esc(l.customer_name||l.company||"Lead")}</a> <span class="mut">· ${esc(l.owner_name||"")} · ${esc(l.stage)} · wants ${esc(l.item_interest)}</span></div>`).join(""):"No open leads.";
 }
-main.addEventListener("click",e=>{const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
+main.addEventListener("click",e=>{const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
 document.getElementById("src").onchange=()=>load(true);document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();

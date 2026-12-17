@@ -9,6 +9,7 @@ drop function if exists public.crm_stock_matches(text, int);
 drop function if exists public.crm_invoices(int);
 drop function if exists public.crm_customers(text, int);
 drop function if exists public.crm_cadence_steps(text);
+drop policy if exists "team read listing_photos" on public.listing_photos;
 
 -- Restore the pipeline view exactly as saved.
 drop view if exists public.crm_pipeline_cards;
