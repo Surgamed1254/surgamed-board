@@ -1,0 +1,57 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SurgaMed — Invoices</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
+<link rel="stylesheet" href="crm.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+</head><body>
+<header></header>
+<div class="ctl">
+  <select id="st"><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option><option value="all">All</option></select>
+  <select id="rep"><option value="all">All reps</option></select>
+  <input id="q" type="search" placeholder="Search invoice #, customer, email" style="min-width:220px">
+  <span class="mut">PayPal invoices, checked automatically</span>
+</div>
+<main id="main"><div class="empty">Loading…</div></main>
+<script src="crm-common.js"></script>
+<script>
+{
+const {sb,esc,money,dshort,daysSince,toast}=CRM; CRM.header("Invoices","invoices.html");
+const main=document.getElementById("main"); let U=null,ALL=[];
+const UNPAID=["SENT","UNPAID","PARTIALLY_PAID"],PAID=["PAID","MARKED_AS_PAID"];
+function list(){
+  const st=document.getElementById("st").value,rep=document.getElementById("rep").value,q=document.getElementById("q").value.toLowerCase().trim();
+  return ALL.filter(i=>(st==="all"||(st==="unpaid"&&UNPAID.includes(i.status))||(st==="paid"&&PAID.includes(i.status))||(st==="cancelled"&&!UNPAID.includes(i.status)&&!PAID.includes(i.status)))
+    &&(rep==="all"||i.rep_name===rep)&&(!q||[i.invoice_number,i.customer_email,i.customer_name,i.company].join(" ").toLowerCase().includes(q)));
+}
+function render(){
+  const L=list(),sum=a=>a.reduce((s,i)=>s+Number(i.amount||0),0);
+  const unpaid=ALL.filter(i=>UNPAID.includes(i.status)&&(document.getElementById("rep").value==="all"||i.rep_name===document.getElementById("rep").value));
+  const old=unpaid.filter(i=>daysSince(i.sent_at)>7);
+  const m30=ALL.filter(i=>PAID.includes(i.status)&&daysSince(i.paid_at)<=30&&(document.getElementById("rep").value==="all"||i.rep_name===document.getElementById("rep").value));
+  main.innerHTML=`<div class="stats"><div class="stat hot"><b>${money(sum(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div class="stat ${old.length?"hot":""}"><b>${old.length}</b><span>Unpaid over 7 days</span></div><div class="stat"><b>${money(sum(m30))}</b><span>Paid in the last 30 days (${m30.length})</span></div></div>
+  <div class="box">${L.length?`<table><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>Status</th><th class="hide-sm">Rep</th><th>Sent</th><th></th></tr></thead><tbody>${L.slice(0,600).map((i,k)=>{const d=daysSince(i.sent_at),up=UNPAID.includes(i.status);return `<tr><td><b>${esc(i.invoice_number||"")}</b></td>
+  <td>${i.customer_id?`<a href="customers.html#c=${i.customer_id}">${esc(i.customer_name||i.company||i.customer_email)}</a>`:esc(i.customer_email||"")}<div class="mut">${esc(i.company&&i.customer_name?i.company:i.customer_email||"")}</div></td>
+  <td>${money(i.amount,i.currency)}</td><td><span class="pill ${PAID.includes(i.status)?"paid":up&&d>7?"due":up?"":"gray"}">${esc(up?(d>7?"Unpaid "+d+"d":"Unpaid"):PAID.includes(i.status)?"Paid":i.status.toLowerCase())}</span>${i.paid_at?`<div class="mut">${esc(dshort(i.paid_at))}</div>`:""}</td>
+  <td class="hide-sm">${esc(i.rep_name||"")}</td><td>${esc(dshort(i.sent_at))}</td>
+  <td style="white-space:nowrap">${up?`<button class="btn acc" data-fu="${ALL.indexOf(i)}">Follow up</button>`:""}${i.payer_link&&/^https:\/\//.test(i.payer_link)?` <a class="btn" target="_blank" rel="noopener" href="${esc(i.payer_link)}">PayPal</a>`:""}</td></tr>`}).join("")}</tbody></table>`:'<div class="empty">No invoices here.</div>'}</div>`;
+}
+async function followUp(i){
+  if(!i.customer_email)return alert("This invoice has no customer email to attach a lead to.");
+  const em=i.customer_email.toLowerCase();
+  const {data:ex}=await sb.from("active_leads").select("id,stage").eq("email_norm",em).not("stage","in","(won,lost)").limit(1);
+  if(ex&&ex.length){const l=ex[0];if(l.stage!=="invoiced"){const {error}=await sb.from("active_leads").update({stage:"invoiced"}).eq("id",l.id);if(error)return alert(error.message);}location.href="pipeline.html#lead="+l.id;return;}
+  const repId=(U.REPS.find(r=>r.name===i.rep_name)||U.MYREP||{}).id||null;
+  const {data:ins,error}=await sb.from("active_leads").insert({customer_name:i.customer_name,company:i.company,customer_email:i.customer_email,customer_id:i.customer_id,stage:"invoiced",cadence:"invoice",est_value:i.amount,item_interest:"Invoice "+(i.invoice_number||""),source:"manual",created_by:U.ME,owner_rep_id:repId}).select("id").single();
+  if(error)return alert(error.message);
+  await sb.from("active_lead_events").insert({lead_id:ins.id,kind:"created",body:"Payment follow-up for invoice "+(i.invoice_number||""),rep:U.ME,source:"manual"});
+  toast("Payment follow-ups scheduled");location.href="pipeline.html#lead="+ins.id;
+}
+main.addEventListener("click",e=>{const b=e.target.closest("[data-fu]");if(b)followUp(ALL[+b.dataset.fu]);});
+["st","rep"].forEach(id=>document.getElementById(id).onchange=render);document.getElementById("q").oninput=render;
+(async()=>{U=await CRM.start(main);if(!U)return;
+  const {data,error}=await sb.rpc("crm_invoices",{lim:2000});if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
+  ALL=data||[];const reps=[...new Set(ALL.map(i=>i.rep_name).filter(Boolean))].sort();
+  const rs=document.getElementById("rep");reps.forEach(r=>rs.insertAdjacentHTML("beforeend",`<option>${esc(r)}</option>`));if(reps.length<2)rs.style.display="none";
+  render();})();
+}
+</script><script>window.__SMFEAT="invoices"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>

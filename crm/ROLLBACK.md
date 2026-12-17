@@ -1,0 +1,30 @@
+# Undo the Dec 17, 2026 CRM change
+
+Everything added on Dec 17, 2026 can be removed in two steps. Nothing that existed before was deleted, so undoing puts the board back exactly as it was. (You can also just ask Claude to "roll back the CRM change".)
+
+## 1. Website (GitHub)
+
+The site as it was right before the change is saved as the branch **`backup/pre-crm-2026-12-17`**.
+
+In a clone of this repo:
+
+```
+git checkout main && git pull
+git checkout origin/backup/pre-crm-2026-12-17 -- pipeline.html
+git rm -q today.html customers.html inventory.html invoices.html crm-common.js crm.css sw.js manifest.webmanifest app-icon-192.png app-icon-512.png
+git commit -m "Undo Dec 17 CRM change" && git push origin main
+```
+
+This restores the old pipeline page and removes the new pages. It leaves the automatic `data.json` refreshes alone.
+
+## 2. Database (Supabase, project surgamed-board)
+
+Run `crm/rollback.sql` in the Supabase SQL editor. It:
+- removes the two follow-up triggers and the new functions (follow-up schedules, stock search, invoice list)
+- puts the `crm_pipeline_cards` view back to its saved definition
+- puts each lead's follow-up date back to what it was before
+- removes the four new columns on `active_leads`
+
+The saved copies are in the table `crm_backup_20261217`. Keep that table until you're sure you won't need to undo.
+
+Do step 2 after step 1 (the new pages need the new columns).

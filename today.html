@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — My Day</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 <style>
 :root{--b:#1f4e78;--bg:#f4f6f9;--line:#e2e8f0;--mut:#64748b;--red:#b91c1c;--grn:#15803d;--acc:#d6127e}
@@ -38,7 +39,7 @@ main{max-width:1240px;margin:0 auto;padding:16px}
 .ms{font-size:12px;color:var(--mut);margin:2px 0}
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1a2330;color:#fff;padding:9px 16px;border-radius:8px;display:none;z-index:60;font-size:13px}
 </style></head><body>
-<header><h1>My Day</h1><a href="today.html" class="on">Today</a><a href="pipeline.html">Pipeline</a><a href="import.html">Import leads</a><a href="leads.html">Lead Board</a><span id="who" style="font-size:12px;opacity:.85;margin-left:auto"></span></header>
+<header><h1>My Day</h1><a href="today.html" class="on">Today</a><a href="pipeline.html">Pipeline</a><a href="customers.html">Customers</a><a href="inventory.html">Inventory</a><a href="invoices.html">Invoices</a><a href="import.html">Import leads</a><a href="leads.html">Lead Board</a><span id="who" style="font-size:12px;opacity:.85;margin-left:auto"></span></header>
 <div class="ctl"><select id="rep"><option value="all">All reps</option><option value="me">My leads</option></select><span id="sum" style="font-size:12px;color:var(--mut)"></span></div>
 <main id="main"><div class="empty">Loading…</div></main>
 <div id="toast"></div>
@@ -188,4 +189,5 @@ async function start(){
   await loadAll(); setInterval(loadAll,120000);
 }
 start();
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 </script><script>window.__SMFEAT="today"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>

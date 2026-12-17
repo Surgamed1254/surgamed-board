@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Sales Pipeline</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 <style>
 :root{--b:#1f4e78;--bg:#f4f6f9;--line:#e2e8f0;--mut:#64748b}
@@ -38,7 +39,7 @@ header h1{font-size:17px;margin:0}header a,header button{background:rgba(255,255
 .ev.in .bd{color:#15803d}.ev.stage .bd{font-weight:700}
 @media(max-width:700px){.col{flex-basis:80vw}.sum{margin-left:0}}
 </style></head><body>
-<header><h1>Sales Pipeline</h1><a href="today.html">Today</a><a href="import.html">Import leads from Excel</a><button id="newBtn">+ New lead</button><a href="leads.html">Lead Board</a><span id="who" style="font-size:12px;opacity:.85;margin-left:auto"></span></header>
+<header><h1>Sales Pipeline</h1><a href="today.html">Today</a><a href="customers.html">Customers</a><a href="inventory.html">Inventory</a><a href="invoices.html">Invoices</a><a href="import.html">Import leads from Excel</a><button id="newBtn">+ New lead</button><a href="leads.html">Lead Board</a><span id="who" style="font-size:12px;opacity:.85;margin-left:auto"></span></header>
 <div class="ctl">
   <select id="rep"><option value="all">All reps</option><option value="me">My leads</option></select>
   <select id="list"><option value="all">All sources &amp; lists</option></select>

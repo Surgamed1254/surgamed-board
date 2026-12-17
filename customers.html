@@ -1,0 +1,85 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SurgaMed — Customers</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
+<link rel="stylesheet" href="crm.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+</head><body>
+<header></header>
+<div class="ctl">
+  <input id="q" type="search" placeholder="Search name, company, email, phone" style="min-width:240px">
+  <select id="f"><option value="all">All customers</option><option value="due">Follow-up due</option><option value="quiet">No purchase in 90+ days</option><option value="vip">VIP</option><option value="never">Never bought</option></select>
+  <select id="sort"><option value="last_purchase_at">Recent buyers first</option><option value="lifetime_spend">Top spenders first</option><option value="follow_up_date">Follow-up date</option><option value="name">Name A–Z</option></select>
+  <span class="mut" id="sum"></span>
+</div>
+<main id="main"><div class="empty">Loading…</div></main>
+<script src="crm-common.js"></script>
+<script>
+{
+const {sb,esc,money,today,dshort,daysSince,toast}=CRM; CRM.header("Customers","customers.html");
+const main=document.getElementById("main"); let U=null,ROWS=[],PAGE=0,DONE=false; const N=100;
+const COLS="id,name,company,email,phone,country,assigned_rep,assigned_rep_id,vip,notes,follow_up_date,next_action_override,last_contact_at,lifetime_spend,orders_count,first_purchase_at,last_purchase_at,top_items,purchase_emails";
+function query(){
+  let q=sb.from("customers").select(COLS,{count:"exact"}).is("deleted_at",null).not("internal","is",true);
+  const s=document.getElementById("q").value.trim().replace(/[,%()]/g," ");
+  if(s)q=q.or(["name","company","email","phone"].map(c=>`${c}.ilike.%${s}%`).join(","));
+  const f=document.getElementById("f").value,t=today();
+  if(f==="due")q=q.lte("follow_up_date",t);
+  if(f==="quiet")q=q.lt("last_purchase_at",CRM.addDays(t,-90));
+  if(f==="vip")q=q.eq("vip",true);
+  if(f==="never")q=q.is("last_purchase_at",null);
+  const so=document.getElementById("sort").value;
+  q=q.order(so,{ascending:so==="name"||so==="follow_up_date",nullsFirst:false});
+  return q.range(PAGE*N,PAGE*N+N-1);
+}
+async function load(reset){
+  if(reset){PAGE=0;ROWS=[];DONE=false;}
+  const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
+  ROWS=ROWS.concat(data||[]);DONE=(data||[]).length<N;PAGE++;
+  document.getElementById("sum").textContent=`${count??ROWS.length} customers${U.isMgr?"":" (yours)"}`;
+  render();
+}
+function render(){
+  const t=today();
+  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th>Customer</th><th class="hide-sm">Rep</th><th>Last purchase</th><th>Spend</th><th class="hide-sm">Orders</th><th>Follow-up</th></tr></thead><tbody>${ROWS.map(c=>{const ds=daysSince(c.last_purchase_at);return `<tr class="click" data-id="${c.id}"><td><b>${esc(c.name||c.email||c.phone||"(no name)")}</b>${c.vip?' <span class="pill">VIP</span>':""}<div class="mut">${esc([c.company,c.country].filter(Boolean).join(" · "))}</div></td>
+  <td class="hide-sm">${esc(c.assigned_rep||"")}</td><td class="${ds>180?"late":ds>90?"soon":""}">${c.last_purchase_at?esc(dshort(c.last_purchase_at))+`<div class="mut">${ds} days ago</div>`:'<span class="mut">never</span>'}</td>
+  <td>${money(c.lifetime_spend)}</td><td class="hide-sm">${c.orders_count||""}</td><td class="${c.follow_up_date&&c.follow_up_date<=t?"late":""}">${esc(c.follow_up_date||"")}<div class="mut">${esc(c.next_action_override||"")}</div></td></tr>`}).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">No customers match.</div>';
+  const m=document.getElementById("more"); if(m)m.onclick=()=>load(false);
+}
+async function open(id){
+  const c=ROWS.find(x=>x.id==id); if(!c)return;
+  const ov=document.createElement("div");ov.className="ov";ov.innerHTML=`<div class="drw"><h2>${esc(c.name||c.email||"Customer")}</h2><div class="mut">${esc([c.company,c.country,c.assigned_rep&&"rep: "+c.assigned_rep].filter(Boolean).join(" · "))}</div>
+  <div class="mut">${esc(c.email||"")}${c.phone?" · "+esc(c.phone):""}</div>
+  <div class="row" style="margin-top:6px">${c.email?`<a class="btn" target="_blank" href="mailto:${encodeURIComponent(c.email)}">Email</a>`:""}${c.phone?`<a class="btn" target="_blank" href="https://wa.me/${String(c.phone).replace(/\D/g,"")}">WhatsApp</a>`:""}<button class="btn acc" id="toPipe">Add to pipeline</button><button class="btn" id="cls">Close</button></div>
+  <div class="row"><div><label>Follow-up date</label><input type="date" id="fu" value="${esc(c.follow_up_date||"")}"></div><div><label>Next step</label><input id="na" value="${esc(c.next_action_override||"")}"></div></div>
+  <label>Notes</label><textarea id="nt" rows="3">${esc(c.notes||"")}</textarea><div style="margin-top:6px"><button class="btn pri" id="sv">Save</button></div>
+  <div class="row" style="margin-top:12px"><div><span class="mut">Lifetime spend</span><div><b>${money(c.lifetime_spend)}</b></div></div><div><span class="mut">Orders</span><div><b>${c.orders_count||0}</b></div></div><div><span class="mut">Last purchase</span><div><b>${esc(dshort(c.last_purchase_at)||"never")}</b></div></div></div>
+  <h3>Open wants & matching stock</h3><div id="wants" class="mut">Loading…</div>
+  <h3>Pipeline</h3><div id="leads" class="mut">Loading…</div>
+  <h3>Recent purchases</h3><div id="buys" class="mut">Loading…</div></div>`;
+  document.body.appendChild(ov);const $=s=>ov.querySelector(s);
+  $("#cls").onclick=()=>ov.remove();ov.onclick=e=>{if(e.target===ov)ov.remove();};
+  $("#sv").onclick=async()=>{const patch={follow_up_date:$("#fu").value||null,next_action_override:$("#na").value.trim()||null,notes:$("#nt").value};const {error}=await sb.from("customers").update(patch).eq("id",c.id);if(error)return alert(error.message);Object.assign(c,patch);toast("Saved");render();};
+  // wants + stock
+  const {data:wants}=await sb.from("wants").select("id,raw_text,mfg,model,qty_wanted,max_price,in_date_only,created_at,rep_name").eq("customer_id",c.id).eq("status","open").order("created_at",{ascending:false}).limit(15);
+  if(!wants||!wants.length)$("#wants").textContent="No open wants.";
+  else{$("#wants").innerHTML=wants.map(w=>`<div class="li"><b>${esc(w.raw_text||[w.mfg,w.model].filter(Boolean).join(" "))}</b> <span class="mut">${esc(dshort(w.created_at))}${w.qty_wanted?" · qty "+w.qty_wanted:""}${w.max_price?" · max "+money(w.max_price):""}</span><div data-w="${w.id}" class="mut">checking stock…</div></div>`).join("");
+    for(const w of wants){const q=[w.mfg,w.model].filter(Boolean).join(" ")||w.raw_text;const {data:ms}=await sb.rpc("crm_stock_matches",{q,lim:3});const el=$(`[data-w="${w.id}"]`);if(el)el.innerHTML=(ms||[]).length?ms.map(m=>`<div class="ok">• ${esc(m.name||m.ref)} · ${esc(m.src)}${m.exp_date?" · exp "+esc(m.exp_date):""}${m.qty?" · qty "+m.qty:""}${m.price?" · "+money(m.price):""}</div>`).join(""):"Nothing in stock right now.";}}
+  // pipeline
+  const {data:leads}=await sb.from("crm_pipeline_cards").select("id,stage,next_followup,next_action,owner_name,item_interest").eq("customer_id",c.id).order("updated_at",{ascending:false}).limit(10);
+  $("#leads").innerHTML=(leads||[]).length?leads.map(l=>`<div class="li"><a href="pipeline.html#lead=${l.id}">${esc(l.item_interest||"Lead")}</a> · <span class="pill">${esc(l.stage)}</span> <span class="mut">${esc(l.owner_name||"")}${l.next_followup?" · next "+esc(l.next_followup)+" "+esc(l.next_action||""):""}</span></div>`).join(""):"Not in the pipeline.";
+  $("#toPipe").onclick=async()=>{const open=(leads||[]).find(l=>!["won","lost"].includes(l.stage));if(open){location.href="pipeline.html#lead="+open.id;return;}
+    const d={customer_name:c.name,company:c.company,customer_email:c.email,phone:c.phone,country:c.country,customer_id:c.id,item_interest:(wants&&wants[0]&&wants[0].raw_text)||null,source:"manual",created_by:U.ME,owner_rep_id:U.MYREP?.id||null};
+    const {data:ins,error}=await sb.from("active_leads").insert(d).select("id").single();if(error)return alert(error.message.includes("open_")?"This customer already has an open lead.":error.message);
+    await sb.from("active_lead_events").insert({lead_id:ins.id,kind:"created",body:"Added from Customers",rep:U.ME,source:"manual"});location.href="pipeline.html#lead="+ins.id;};
+  // purchases
+  const emails=[...new Set([c.email,...(c.purchase_emails||[])].filter(Boolean).map(e=>e.toLowerCase()))];
+  if(!emails.length){$("#buys").textContent="No email on file to match orders.";return;}
+  const {data:buys}=await sb.from("purchases").select("order_date,item,qty,price,source,order_number,rep").in("customer_email",emails).order("order_date",{ascending:false}).limit(30);
+  $("#buys").innerHTML=(buys||[]).length?buys.map(b=>`<div class="li">${esc(dshort(b.order_date))} · ${esc(b.item||"")} <span class="mut">× ${b.qty||1} · ${money(b.price)} · ${esc(b.source||"")}${b.rep?" · "+esc(b.rep):""}</span></div>`).join(""):"No orders found.";
+}
+main.addEventListener("click",e=>{const r=e.target.closest("tr[data-id]");if(r)open(r.dataset.id);});
+let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),300);};
+document.getElementById("f").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);
+(async()=>{U=await CRM.start(main);if(!U)return;await load(true);const m=location.hash.match(/^#c=(\d+)$/);if(m)open(m[1]);})();
+}
+</script><script>window.__SMFEAT="customers"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>

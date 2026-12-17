@@ -1,0 +1,68 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SurgaMed — Inventory</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
+<link rel="stylesheet" href="crm.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+</head><body>
+<header></header>
+<div class="ctl">
+  <input id="q" type="search" placeholder="Search item, manufacturer, ref / SKU" style="min-width:260px">
+  <select id="src"><option value="SurgaMed">SurgaMed (DotMed)</option><option value="ShortDated Surgical">ShortDated Surgical (DotMed)</option><option value="Medstock">Medstock</option></select>
+  <select id="exp"><option value="">Any expiry</option><option value="90">Expiring within 90 days</option><option value="in">In date only</option></select>
+  <span class="mut" id="sum"></span>
+</div>
+<main id="main"><div class="empty">Loading…</div></main>
+<script src="crm-common.js"></script>
+<script>
+{
+const {sb,esc,money,today,addDays,toast}=CRM; CRM.header("Inventory","inventory.html");
+const main=document.getElementById("main"); let U=null,ROWS=[],PAGE=0,DONE=false; const N=100;
+const S=()=>document.getElementById("src").value;
+// every word must appear in at least one of the columns
+const allWords=(s,cols)=>`and(${s.split(/\s+/).filter(Boolean).map(w=>`or(${cols.map(c=>`${c}.ilike.*${w}*`).join(",")})`).join(",")})`;
+function query(){
+  const s=document.getElementById("q").value.trim().replace(/[,%()]/g," "),ex=document.getElementById("exp").value,t=today();
+  let q;
+  if(S()==="Medstock"){
+    q=sb.from("medstock_inventory").select("id,description,manufacturer,ref,lot,exp_date,quantity,dmp,tab,location",{count:"exact"}).eq("active",true);
+    if(s)q=q.or(allWords(s,["description","manufacturer","ref"]));
+  }else{
+    q=sb.from("listings").select("id,name,mfg,model,sku,exp_date,quantity,price,url,condition,updated_at",{count:"exact"}).eq("account",S()).eq("in_stock",true).eq("status","running");
+    if(s)q=q.or(allWords(s,["name","mfg","model","sku"]));
+  }
+  if(ex==="90")q=q.gte("exp_date",t).lte("exp_date",addDays(t,90));
+  if(ex==="in")q=q.gte("exp_date",t);
+  return q.order("exp_date",{ascending:ex==="90",nullsFirst:false}).range(PAGE*N,PAGE*N+N-1);
+}
+async function load(reset){
+  if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
+  const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
+  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · ")}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||""}));
+  DONE=(data||[]).length<N;PAGE++;document.getElementById("sum").textContent=`${(count??ROWS.length).toLocaleString()} in stock`;render();
+}
+function render(){
+  const t=today(),soon=addDays(t,90);
+  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div></td>
+  <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${esc(r.exp||"")}</td><td>${r.qty??""}</td><td>${money(r.price)}</td>
+  <td style="white-space:nowrap"><button class="btn" data-buyers="${i}">Who wants it</button>${r.url&&/^https:\/\//.test(r.url)?` <a class="btn" target="_blank" rel="noopener" href="${esc(r.url)}">DotMed</a>`:""}</td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">Nothing in stock matches.</div>';
+  const m=document.getElementById("more");if(m)m.onclick=()=>load(false);
+}
+async function buyers(r){
+  const ref=(r.ref||"").trim(),words=(r.name||"").split(/\s+/).filter(w=>w.length>3).slice(0,3);
+  const ov=document.createElement("div");ov.className="ov";ov.innerHTML=`<div class="drw"><h2>Who wants: ${esc(r.name||r.ref)}</h2><div class="mut">${esc([r.mfg,ref&&"ref "+ref,r.exp&&"exp "+r.exp,r.qty&&"qty "+r.qty].filter(Boolean).join(" · "))}</div><button class="btn" id="cls" style="margin-top:8px">Close</button>
+  <h3>Customers with an open want</h3><div id="w" class="mut">Searching…</div><h3>Open leads looking for it</h3><div id="l" class="mut">Searching…</div></div>`;
+  document.body.appendChild(ov);const $=s=>ov.querySelector(s);$("#cls").onclick=()=>ov.remove();ov.onclick=e=>{if(e.target===ov)ov.remove();};
+  const key=ref||words.join(" ");if(!key){$("#w").textContent="No ref to search on.";$("#l").textContent="";return;}
+  let wq=sb.from("wants").select("customer_id,customer_name,customer_handle,raw_text,rep_name,created_at").eq("status","open").limit(30);
+  wq=ref?wq.or(`model.ilike.%${ref}%,raw_text.ilike.%${ref}%,ref_key.ilike.%${ref.replace(/[^A-Za-z0-9]/g,"")}%`):wq.ilike("raw_text","%"+words[0]+"%");
+  const {data:ws}=await wq.order("created_at",{ascending:false});
+  $("#w").innerHTML=(ws||[]).length?ws.map(w=>`<div class="li">${w.customer_id?`<a href="customers.html#c=${w.customer_id}">${esc(w.customer_name||w.customer_handle||"Customer")}</a>`:esc(w.customer_name||w.customer_handle||"Customer")} <span class="mut">· ${esc(w.rep_name||"")} · ${esc(CRM.dshort(w.created_at))}</span><div class="mut">“${esc(w.raw_text||"")}”</div></div>`).join(""):"No open wants found.";
+  const {data:ls}=await sb.from("crm_pipeline_cards").select("id,customer_name,company,item_interest,owner_name,stage").not("stage","in","(won,lost)").ilike("item_interest","%"+key+"%").limit(20);
+  $("#l").innerHTML=(ls||[]).length?ls.map(l=>`<div class="li"><a href="pipeline.html#lead=${l.id}">${esc(l.customer_name||l.company||"Lead")}</a> <span class="mut">· ${esc(l.owner_name||"")} · ${esc(l.stage)} · wants ${esc(l.item_interest)}</span></div>`).join(""):"No open leads.";
+}
+main.addEventListener("click",e=>{const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
+let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
+document.getElementById("src").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);
+(async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
+}
+</script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>

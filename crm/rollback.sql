@@ -1,0 +1,37 @@
+-- Undo the Dec 17, 2026 CRM change on surgamed-board. Safe to run more than once.
+begin;
+
+drop trigger if exists crm_events_cadence on public.active_lead_events;
+drop trigger if exists crm_leads_cadence on public.active_leads;
+drop function if exists public.crm_events_cadence();
+drop function if exists public.crm_leads_cadence();
+drop function if exists public.crm_stock_matches(text, int);
+drop function if exists public.crm_invoices(int);
+drop function if exists public.crm_customers(text, int);
+drop function if exists public.crm_cadence_steps(text);
+
+-- Restore the pipeline view exactly as saved.
+drop view if exists public.crm_pipeline_cards;
+do $$
+declare d text;
+begin
+  select val #>> '{}' into d from public.crm_backup_20261217 where kind = 'view' and key = 'crm_pipeline_cards';
+  execute 'create view public.crm_pipeline_cards with (security_invoker = true) as ' || d;
+end $$;
+grant all on public.crm_pipeline_cards to anon, authenticated, service_role;
+
+-- Put follow-up dates back for leads that existed before the change.
+update public.active_leads l
+   set next_followup = (b.val->>'next_followup')::date
+  from public.crm_backup_20261217 b
+ where b.kind = 'lead' and b.key = l.id::text;
+
+alter table public.active_leads
+  drop column if exists cadence,
+  drop column if exists cadence_step,
+  drop column if exists next_action,
+  drop column if exists cadence_touched_on;
+
+drop function if exists public.crm_today();
+
+commit;
