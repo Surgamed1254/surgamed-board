@@ -1,3 +1,5 @@
+// cart-invoice v1.2 (12/17/26, Meir): cart holds (inventory_holds) - stock another rep holds can't be invoiced; the cart's own holds
+//   stay until the invoice is sent or its draft is deleted.
 // cart-invoice v1.1 (12/17/26, Meir): every line must carry a unit of measure.
 // cart-invoice v1 (12/17/26, Meir): PayPal invoices from the board's Inventory cart (inventory.html).
 // Same rules as the WhatsApp Assistant (wa-bot v152): house invoice number + rep initials, lines carry mfg/REF,
@@ -94,6 +96,8 @@ async function applyLinks(invoiceId: string) {
   return out;
 }
 
+async function releaseHolds(email: string, cartId: string) { if (cartId) await sb.from("inventory_holds").delete().eq("rep_email", email).eq("cart_id", cartId); }
+
 async function sendInvoice(tok: string, rep: any, invoiceId: string, customerEmail: string) {
   const H = { Authorization: "Bearer " + tok, "content-type": "application/json" };
   const { data: clm } = await sb.rpc("invoice_stock_claim", { p_invoice_id: invoiceId });
@@ -129,9 +133,10 @@ Deno.serve(async (req) => {
     const id = String(b.invoice_id ?? ""); if (!/^INV2-/.test(id)) return J({ error: "invoice_id needed" }, 400);
     const { data: lk } = await sb.from("invoice_links").select("rep,customer_email").eq("invoice_id", id).limit(1);
     if (!lk?.length || lk[0].rep !== rep.name) return J({ error: "That draft was not created by you from the board." }, 403);
-    if (op === "send") return J(await sendInvoice(tok, rep, id, String(lk[0].customer_email ?? "")));
+    const cartId = String(b.cart_id ?? "");
+    if (op === "send") { const r = await sendInvoice(tok, rep, id, String(lk[0].customer_email ?? "")); if (r.ok) await releaseHolds(email, cartId); return J(r); }
     const f = await fetch(PP + "/v2/invoicing/invoices/" + encodeURIComponent(id), { method: "DELETE", headers: H });
-    if (f.status === 204) { await sb.from("invoice_links").delete().eq("invoice_id", id).eq("status", "pending"); return J({ ok: true }); }
+    if (f.status === 204) { await sb.from("invoice_links").delete().eq("invoice_id", id).eq("status", "pending"); await releaseHolds(email, cartId); return J({ ok: true }); }
     return J({ ok: false, error: "Only drafts can be deleted here (HTTP " + f.status + ")." });
   }
 
@@ -142,6 +147,8 @@ Deno.serve(async (req) => {
   if (!items.length) return J({ error: "The cart is empty." }, 400);
   const ids = [...new Set(items.map((x: any) => String(x.listing_id ?? "").replace(/\D/g, "")).filter(Boolean))];
   const { data: rows } = await sb.from("listings").select("id,account,name,mfg,model,sku,exp_date,quantity,price,uom,in_stock,status").in("id", ids);
+  const cartId = String(b.cart_id ?? "");
+  const { data: hl } = await sb.from("inventory_holds").select("listing_id,qty,rep_name,rep_email,cart_id,customer").in("listing_id", ids).gt("expires_at", new Date().toISOString());
   const problems: string[] = []; const lines: any[] = []; const links: any[] = [];
   for (const it of items) {
     const id = String(it.listing_id ?? "").replace(/\D/g, ""); const l = (rows ?? []).find((r: any) => String(r.id) === id);
@@ -151,6 +158,9 @@ Deno.serve(async (req) => {
     if (!l.in_stock || l.status !== "running") { problems.push("Listing #" + id + " (" + (l.model || l.name) + ") is no longer in stock."); continue; }
     if (!(qty >= 1)) { problems.push("Listing #" + id + ": quantity must be at least 1."); continue; }
     if (qty > Number(l.quantity ?? 0)) { problems.push("Listing #" + id + " (" + (l.model || l.name) + "): only " + l.quantity + " in stock, cart has " + qty + "."); continue; }
+    const others = (hl ?? []).filter((h: any) => h.listing_id === id && !(h.rep_email === email && h.cart_id === cartId));
+    const held = others.reduce((t: number, h: any) => t + Number(h.qty || 0), 0);
+    if (qty > Number(l.quantity ?? 0) - held) { problems.push("Listing #" + id + " (" + (l.model || l.name) + "): only " + Math.max(0, Number(l.quantity ?? 0) - held) + " free - on hold by " + others.map((h: any) => h.qty + " for " + h.rep_name + (h.customer ? " (" + h.customer + ")" : "")).join(", ") + "."); continue; }
     if (!(price >= 0) || isNaN(price)) { problems.push("Listing #" + id + ": enter a price."); continue; }
     // a unit of measure is required on every line: the listing's, or the one the rep picked in the cart when the listing has none
     const uomUse = uomNorm(l.uom) || uomNorm(it.uom);
@@ -187,5 +197,6 @@ Deno.serve(async (req) => {
   const warnings = (other ?? []).map((o: any) => "Listing #" + o.listing_id + " is also on open draft #" + (o.invoice_number ?? "?") + " by " + (o.rep || "another rep") + ". Whoever sends first gets the stock.");
   if (!b.send) return J({ ok: true, status: "DRAFT", invoice_id: invoiceId, invoice_number: number, warnings });
   const s = await sendInvoice(tok, rep, invoiceId, cust);
+  if (s.ok) await releaseHolds(email, cartId);
   return J({ ...s, status: s.ok ? "SENT" : "DRAFT", invoice_id: invoiceId, invoice_number: s.ok ? s.invoice_number : number, warnings });
 });
