@@ -27,9 +27,29 @@ window.CART = (function () {
     const by = (data?.held_by || []).map(h => h.qty + " held by " + h.rep + (h.customer ? " for " + h.customer : "")).join("; ");
     return { ok: false, msg: data?.error === "no longer in stock" ? (i.ref || i.name) + " is no longer in stock." : "Only " + (data?.available ?? 0) + " of " + (i.ref || i.name) + " free" + (by ? " — " + by : "") + "." };
   }
+  // what this customer paid before, and what the item last sold for to anyone
+  async function priceCtx(c) {
+    for (const i of c.items) {
+      const key = (c.form.email || "").toLowerCase();
+      if (i.phFor === key && i.ph !== undefined) continue;
+      const { data } = await sb.rpc("crm_price_history", { p_ref: i.ref || "", p_mfg: i.mfg || "", p_listing_id: i.listing_id, p_customer_email: key || null, p_limit: 1 });
+      i.ph = data ? { s: data.stats || null, c: data.customer || null } : null; i.phFor = key;
+    }
+    save();
+  }
+  function paintPh(c) {
+    const d = document.getElementById("cartDrw"); if (!d || !c || C() !== c) return;
+    c.items.forEach((i, k) => { const el = d.querySelector(`[data-ph="${k}"]`); if (!el) return;
+      const h = i.ph; let t = "";
+      if (h && h.c) t += `<b>${esc(c.form.name || "This customer")} paid ${money(h.c.last_price)}</b> on ${esc(CRM.dshort(h.c.last_date))}${h.c.n > 1 ? " (" + h.c.n + " times, avg " + money(h.c.avg) + ")" : ""}`;
+      else if (h && c.form.email) t += "First time for this customer";
+      if (h && h.s) t += (t ? " · " : "") + `Last sold ${money(h.s.last_price)} on ${esc(CRM.dshort(h.s.last_date))} · avg ${money(h.s.avg)} over ${h.s.n}`;
+      el.innerHTML = t; el.style.display = t ? "" : "none"; });
+  }
   async function renewAll() {
-    for (const c of S.carts) for (const i of c.items) { const r = await hold(c, i, i.qty); i.holdErr = r.ok ? "" : r.msg; }
-    save(); changed();
+    let diff = false;
+    for (const c of S.carts) for (const i of c.items) { const r = await hold(c, i, i.qty); const e = r.ok ? "" : r.msg; if (e !== (i.holdErr || "")) diff = true; i.holdErr = e; }
+    save(); changed(); return diff;
   }
 
   const css = document.createElement("style");
@@ -40,6 +60,7 @@ window.CART = (function () {
   .res{border-radius:10px;padding:12px;margin:10px 0;font-size:13px}.res.good{background:#e7f6ee}.res.bad{background:#fde8e8}.res.warn{background:#fff4e5}
   .sug{border:1px solid var(--line);border-radius:8px;max-height:180px;overflow:auto;margin-top:4px}.sug div{padding:7px 9px;cursor:pointer;font-size:13px}.sug div:hover{background:#f1f6fb}
   .linkbox{display:flex;gap:6px;margin-top:6px}.linkbox input{flex:1}
+  .phx{font-size:12px;color:#1d4ed8;background:#eef4ff;border-radius:6px;padding:4px 8px;margin:4px 0}
   .pick{position:fixed;inset:0;background:rgba(16,32,48,.35);z-index:60;display:flex;align-items:center;justify-content:center}.pick>div{background:#fff;border-radius:12px;padding:16px;width:min(360px,92vw)}.pick button{display:block;width:100%;text-align:left;margin:6px 0}`;
   document.head.appendChild(css);
   const btn = document.createElement("button"); btn.id = "cartBtn"; document.body.appendChild(btn);
@@ -59,7 +80,7 @@ window.CART = (function () {
     changed();
     if (ex) { ex.qty = want; toast("On hold in " + label(cart, S.carts.indexOf(cart)) + " — quantity " + ex.qty); }
     else { cart.items.push({ listing_id: String(r.id), account: r.account, name: r.name || "", mfg: r.mfg || "", ref: r.ref || "", exp: r.exp || "", uom: r.uom || "", uomPick: "", uomCount: "", avail: Number(r.qty) || 1, qty: 1, price: r.price != null ? Number(r.price) : "" }); toast("Added and put on hold for " + label(cart, S.carts.indexOf(cart))); }
-    cart.last = null; S.active = cart.id; save(); draw();
+    cart.last = null; S.active = cart.id; save(); draw(); priceCtx(cart).then(() => paintPh(cart));
   }
   function add(r) {
     if (!["SurgaMed", "ShortDated Surgical"].includes(r.account)) return toast("Only SurgaMed and ShortDated stock can be invoiced here.");
@@ -78,19 +99,25 @@ window.CART = (function () {
     const ov = document.createElement("div"); ov.className = "ov"; ov.id = "cartOv";
     ov.innerHTML = `<div class="drw" id="cartDrw"></div>`; document.body.appendChild(ov);
     ov.onclick = e => { if (e.target === ov) ov.remove(); };
-    draw(); renewAll().then(draw);
+    draw(); renewAll().then(diff => { if (diff) draw(); }); if (C()) { const cc = C(); priceCtx(cc).then(() => paintPh(cc)); }
   }
   const lineUom = i => i.uom || (i.uomPick ? i.uomPick + (i.uomPick !== "EA" && Number(i.uomCount) > 0 ? "/" + Number(i.uomCount) : "") : "");
 
   function draw() {
     const d = document.getElementById("cartDrw"); if (!d) return;
+    // keep whatever field the rep is typing in when the cart redraws
+    const ae = document.activeElement, keepId = ae && d.contains(ae) && ae.id ? ae.id : null, keepVal = keepId ? ae.value : null, keepSel = keepId && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null;
+    _draw(d); paintPh(C());
+    if (keepId) { const n = d.querySelector("#" + keepId); if (n) { n.value = keepVal; n.focus(); if (keepSel) try { n.setSelectionRange(keepSel[0], keepSel[1]); } catch (_e) { } } }
+  }
+  function _draw(d) {
     const c = C();
     const tabs = `<div class="tabs">${S.carts.map((x, n) => `<button class="tab${x.id === S.active ? " on" : ""}" data-tab="${x.id}">${esc(label(x, n))} · ${x.items.length}</button>`).join("")}<button class="tab" data-tab="new">+ New cart</button></div>`;
     let body = "";
     if (!c) body = `<div class="empty">No carts yet. Use “Add to cart” on SurgaMed or ShortDated items, or start a cart for a customer with “+ New cart”.</div>`;
     else {
       body = (c.last ? resultBox(c) : "") + (c.items.length ? c.items.map((i, k) => `<div class="cl"><div class="t">${esc([i.mfg, i.ref].filter(Boolean).join(" "))} — ${esc(i.name)}</div>
-        ${i.holdErr ? `<div class="late">⚠️ ${esc(i.holdErr)}</div>` : `<div class="ok" style="font-size:12px">On hold for this customer</div>`}<div class="mut">${esc(i.account)} · listing #${esc(i.listing_id)}${i.exp && !/^2099/.test(i.exp) ? " · exp " + esc(i.exp) : ""} · ${i.avail} in stock</div>
+        ${i.holdErr ? `<div class="late">⚠️ ${esc(i.holdErr)}</div>` : `<div class="ok" style="font-size:12px">On hold for this customer</div>`}<div class="phx" data-ph="${k}" style="display:none"></div><div class="mut">${esc(i.account)} · listing #${esc(i.listing_id)}${i.exp && !/^2099/.test(i.exp) ? " · exp " + esc(i.exp) : ""} · ${i.avail} in stock</div>
         ${i.uom ? `<div class="mut">Unit: <b>${esc(i.uom)}</b></div>` : `<div class="row" style="margin-top:6px"><div><label class="late" style="margin:0">Unit of measure (missing on listing)</label><select data-k="${k}" data-f="uomPick"><option value="">Pick…</option>${["EA", "BX", "CS", "PK"].map(u => `<option ${i.uomPick === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>${i.uomPick && i.uomPick !== "EA" ? `<div><label style="margin:0">How many per ${esc(i.uomPick)}</label><input type="number" min="1" data-k="${k}" data-f="uomCount" value="${esc(i.uomCount)}"></div>` : ""}</div>`}
         <div class="g"><div><label style="margin:0">Qty (${esc(lineUom(i) || "unit")})</label><input type="number" min="1" max="${i.avail}" data-k="${k}" data-f="qty" value="${esc(i.qty)}"></div>
         <div><label style="margin:0">Price each ($)</label><input type="number" min="0" step="0.01" data-k="${k}" data-f="price" value="${esc(i.price)}"></div>
@@ -120,7 +147,7 @@ window.CART = (function () {
   function wire(d, c) {
     const $ = s => d.querySelector(s);
     $("#cx").onclick = () => document.getElementById("cartOv")?.remove();
-    d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { if (b.dataset.tab === "new") { const n = newCart(); S.carts.push(n); S.active = n.id; } else S.active = b.dataset.tab; save(); draw(); });
+    d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { if (b.dataset.tab === "new") { const n = newCart(); S.carts.push(n); S.active = n.id; } else S.active = b.dataset.tab; save(); draw(); if (C()) { const cc = C(); priceCtx(cc).then(() => paintPh(cc)); } });
     d.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Link copied"); } catch (_e) { toast("Select the link and copy it"); } });
     if (!c) return;
     $("#delCart").onclick = async () => { const draft = c.last && c.last.status === "DRAFT" && c.last.invoice_id; if (!draft) await sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_release: true }); S.carts = S.carts.filter(x => x.id !== c.id); S.active = S.carts[0]?.id || null; save(); changed(); draw(); if (draft) toast("The draft invoice keeps its items on hold until it is sent or deleted (or 3 days)."); };
@@ -132,7 +159,7 @@ window.CART = (function () {
     d.querySelectorAll("[data-rm]").forEach(el => el.onclick = async () => { const i = c.items[+el.dataset.rm]; await hold(c, i, 0); c.items.splice(+el.dataset.rm, 1); save(); changed(); draw(); });
     if (!$("#ce")) return;
     const keep = () => { const f = c.form; f.email = $("#ce").value.trim(); f.name = $("#cn").value.trim(); if ($("#fs")) { f.shipping = $("#fs").value; f.discount = $("#fd").value; f.note = $("#fn").value; d.querySelectorAll("[data-s]").forEach(el => f.ship[el.dataset.s] = el.value.trim()); } save(); };
-    d.querySelectorAll("#ce,#cn,#fn,[data-s]").forEach(el => el.onchange = () => { keep(); const t = d.querySelector(".tab.on"); if (t) t.textContent = label(c, S.carts.indexOf(c)) + " · " + c.items.length; if (el.id === "ce" || el.id === "cn") sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email || null }).then(changed); });
+    d.querySelectorAll("#ce,#cn,#fn,[data-s]").forEach(el => el.onchange = () => { keep(); if (el.id === "cn") setTimeout(draw, 0); const t = d.querySelector(".tab.on"); if (t) t.textContent = label(c, S.carts.indexOf(c)) + " · " + c.items.length; if (el.id === "ce" || el.id === "cn") { sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email || null }).then(changed); priceCtx(c).then(() => paintPh(c)); } });
     if ($("#fs")) ["#fs", "#fd"].forEach(s => $(s).onchange = () => { keep(); draw(); });
     let tm; $("#cs").oninput = e => { clearTimeout(tm); tm = setTimeout(() => findCust(e.target.value, d, c), 300); };
     if (!$("#mkDraft")) return;
@@ -145,7 +172,7 @@ window.CART = (function () {
     const box = d.querySelector("#sug"); q = q.trim().replace(/[,%()*"]/g, " "); if (q.length < 2) { box.innerHTML = ""; box.className = ""; return; }
     const { data } = await sb.from("customers").select("id,name,company,email").is("deleted_at", null).not("email", "is", null).or(["name", "company", "email"].map(x => `${x}.ilike.%${q}%`).join(",")).limit(8);
     box.className = (data || []).length ? "sug" : ""; box.innerHTML = (data || []).map((x, i) => `<div data-i="${i}"><b>${esc(x.name || x.email)}</b> <span class="mut">${esc(x.company || "")} · ${esc(x.email)}</span></div>`).join("");
-    box.querySelectorAll("[data-i]").forEach(el => el.onclick = () => { const x = data[+el.dataset.i]; c.form.email = x.email; c.form.name = x.name || x.company || ""; save(); draw(); sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email }).then(changed); });
+    box.querySelectorAll("[data-i]").forEach(el => el.onclick = () => { const x = data[+el.dataset.i]; c.form.email = x.email; c.form.name = x.name || x.company || ""; save(); draw(); priceCtx(c).then(() => paintPh(c)); sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email }).then(changed); });
   }
   function check(c) {
     if (!c.items.length) return "The cart is empty.";

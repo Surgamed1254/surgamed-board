@@ -10,7 +10,8 @@ window.CRM = (function () {
   const pad = n => String(n).padStart(2, "0");
   const today = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
   const addDays = (s, n) => { const [y, m, d] = s.split("-").map(Number); const t = new Date(y, m - 1, d + n); return t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); };
-  const dshort = t => t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" }) : "";
+  // a date with no time ("2026-11-02") is a calendar day, not UTC midnight
+  const dshort = t => { if (!t) return ""; const m = String(t).match(/^(\d{4})-(\d{2})-(\d{2})$/); const d = m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(t); return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "2-digit" }); };
   const daysSince = t => t ? Math.floor((Date.now() - new Date(t)) / 864e5) : null;
   function uomFmt(raw){let s=String(raw||"").toUpperCase().replace(/\s+/g,"");if(!s||s==="-"||s==="/-")return"";
   s=s.replace(/OPENBOX|OPENBX/,"OPEN BX").replace(/BOX/g,"BX").replace(/EACH/g,"EA").replace(/CASE/g,"CS").replace(/PACK|PKG/g,"PK");

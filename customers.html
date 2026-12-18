@@ -1,7 +1,8 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Customers</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261217e">
+<link rel="stylesheet" href="crm.css?v=20261217g">
+<style>.cm{border-left:3px solid #cbd5e1;padding-left:8px;margin:6px 0;white-space:pre-wrap;word-break:break-word}.cin{border-left-color:#15803d}.cout{border-left-color:#1d4ed8}</style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 </head><body>
 <header></header>
@@ -12,7 +13,7 @@
   <span class="mut" id="sum"></span>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js?v=20261217e"></script>
+<script src="crm-common.js?v=20261217g"></script>
 <script>
 {
 const {sb,esc,money,today,dshort,daysSince,toast}=CRM; CRM.header("Customers","customers.html");
@@ -55,7 +56,8 @@ async function open(id){
   <div class="row" style="margin-top:12px"><div><span class="mut">Lifetime spend</span><div><b>${money(c.lifetime_spend)}</b></div></div><div><span class="mut">Orders</span><div><b>${c.orders_count||0}</b></div></div><div><span class="mut">Last purchase</span><div><b>${esc(dshort(c.last_purchase_at)||"never")}</b></div></div></div>
   <h3>Open wants & matching stock</h3><div id="wants" class="mut">Loading…</div>
   <h3>Pipeline</h3><div id="leads" class="mut">Loading…</div>
-  <h3>Recent purchases</h3><div id="buys" class="mut">Loading…</div></div>`;
+  <h3>Recent purchases</h3><div id="buys" class="mut">Loading…</div>
+  <h3>Communication <span class="mut" style="font-weight:400">WhatsApp &amp; email, newest first</span></h3><div id="comms" class="mut">Loading…</div></div>`;
   document.body.appendChild(ov);const $=s=>ov.querySelector(s);
   $("#cls").onclick=()=>ov.remove();ov.onclick=e=>{if(e.target===ov)ov.remove();};
   $("#sv").onclick=async()=>{const patch={follow_up_date:$("#fu").value||null,next_action_override:$("#na").value.trim()||null,notes:$("#nt").value};const {error}=await sb.from("customers").update(patch).eq("id",c.id);if(error)return alert(error.message);Object.assign(c,patch);toast("Saved");render();};
@@ -71,6 +73,10 @@ async function open(id){
     const d={customer_name:c.name,company:c.company,customer_email:c.email,phone:c.phone,country:c.country,customer_id:c.id,item_interest:(wants&&wants[0]&&wants[0].raw_text)||null,source:"manual",created_by:U.ME,owner_rep_id:U.MYREP?.id||null};
     const {data:ins,error}=await sb.from("active_leads").insert(d).select("id").single();if(error)return alert(error.message.includes("open_")?"This customer already has an open lead.":error.message);
     await sb.from("active_lead_events").insert({lead_id:ins.id,kind:"created",body:"Added from Customers",rep:U.ME,source:"manual"});location.href="pipeline.html#lead="+ins.id;};
+  // communication timeline (loads alongside purchases)
+  sb.rpc("crm_customer_comms",{p_customer_id:c.id,p_limit:80}).then(({data,error})=>{const el=$("#comms");if(!el)return;
+    if(error){el.textContent=error.message;return;}
+    el.innerHTML=(data||[]).length?data.map(m=>`<div class="li cm ${m.direction==="in"||m.direction==="inbound"?"cin":"cout"}"><div class="mut">${m.ch==="whatsapp"?"WhatsApp":"Email"} · ${m.direction==="in"||m.direction==="inbound"?"from customer":"to customer"+(m.rep?" · "+esc(m.rep):"")} · ${esc(new Date(m.ts).toLocaleString([], {month:"short",day:"numeric",year:"2-digit",hour:"numeric",minute:"2-digit"}))}</div>${m.subject?`<b>${esc(m.subject)}</b><br>`:""}${esc(m.body||"")}${m.link?` <a href="${esc(m.link)}" target="_blank" rel="noopener">Open in Outlook</a>`:""}</div>`).join(""):"No WhatsApp or email on file for this customer.";});
   // purchases
   const emails=[...new Set([c.email,...(c.purchase_emails||[])].filter(Boolean).map(e=>e.toLowerCase()))];
   if(!emails.length){$("#buys").textContent="No email on file to match orders.";return;}
