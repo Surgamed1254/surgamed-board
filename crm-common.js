@@ -4,7 +4,7 @@ window.CRM = (function () {
   const SB_URL = "https://ecjemcrpbzeocoiwslcu.supabase.co";
   const SB_KEY = "sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
   const sb = supabase.createClient(SB_URL, SB_KEY);
-  const NAV = [["today.html", "Today"], ["pipeline.html", "Pipeline"], ["customers.html", "Customers"], ["inventory.html", "Inventory"], ["invoices.html", "Invoices"], ["import.html", "Import"], ["leads.html", "Lead Board"]];
+  const NAV = [["today.html", "Today"], ["pipeline.html", "Pipeline"], ["customers.html", "Customers"], ["inventory.html", "Inventory"], ["invoices.html", "Invoices"], ["orders.html", "Pick list & orders"], ["import.html", "Import"], ["leads.html", "Lead Board"]];
   const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const money = (n, cur) => n == null || n === "" ? "" : (cur && cur !== "USD" ? cur + " " : "$") + Number(n).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 });
   const pad = n => String(n).padStart(2, "0");

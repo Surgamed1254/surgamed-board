@@ -13,6 +13,10 @@ drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
 drop table if exists public.inventory_holds;
+drop function if exists public.crm_orders(int);
+drop function if exists public.crm_pick_mark(text, text, boolean);
+drop function if exists public.crm_can_see_all();
+drop table if exists public.pick_marks;
 
 -- Restore the pipeline view exactly as saved.
 drop view if exists public.crm_pipeline_cards;
