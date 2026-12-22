@@ -1,9 +1,9 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Invoices</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261222c">
+<link rel="stylesheet" href="crm.css?v=20261222e">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
-</head><body>
+<style>.shipbtn{background:#15803d!important;color:#fff!important;padding:5px 12px;font-size:12px;text-decoration:none;cursor:pointer}a.shipbtn:hover{background:#166534!important}</style></head><body>
 <header></header>
 <div class="ctl">
   <select id="st"><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option><option value="all">All</option><option value="drafts">Drafts (not sent)</option></select>
@@ -12,9 +12,9 @@
   <span class="mut">PayPal invoices, checked automatically</span>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js?v=20261222c"></script>
-<script src="assistant.js?v=20261222c"></script>
-<script src="invoice-actions.js?v=20261222c"></script>
+<script src="crm-common.js?v=20261222e"></script>
+<script src="assistant.js?v=20261222e"></script>
+<script src="invoice-actions.js?v=20261222e"></script>
 <script>
 {
 const {sb,esc,money,dshort,daysSince,toast}=CRM; CRM.header("Invoices","invoices.html");
@@ -24,6 +24,32 @@ function list(){
   const st=document.getElementById("st").value,rep=document.getElementById("rep").value,q=document.getElementById("q").value.toLowerCase().trim();
   return ALL.filter(i=>(st==="all"||(st==="unpaid"&&UNPAID.includes(i.status))||(st==="paid"&&PAID.includes(i.status))||(st==="cancelled"&&!UNPAID.includes(i.status)&&!PAID.includes(i.status)))
     &&(rep==="all"||i.rep_name===rep)&&(!q||[i.invoice_number,i.customer_email,i.customer_name,i.company].join(" ").toLowerCase().includes(q)));
+}
+// ShipStation shipments for paid invoices → green "Shipped" button that opens tracking
+const SHIP={},ASKED=new Set();
+function trackUrl(s){
+  if(s.tracking_url&&/^https:\/\//.test(s.tracking_url))return s.tracking_url;
+  const t=encodeURIComponent(s.tracking||""),c=String(s.carrier||"").toLowerCase();
+  if(!t)return "";
+  if(/ups/.test(c))return "https://www.ups.com/track?tracknum="+t;
+  if(/fedex/.test(c))return "https://www.fedex.com/fedextrack/?trknbr="+t;
+  if(/dhl/.test(c))return "https://www.dhl.com/us-en/home/tracking/tracking-express.html?tracking-id="+t;
+  if(/usps|stamps|endicia/.test(c))return "https://tools.usps.com/go/TrackConfirmAction?tLabels="+t;
+  return "";
+}
+const carrierName=c=>({stamps_com:"USPS",usps:"USPS",ups:"UPS",ups_walleted:"UPS",fedex:"FedEx",fedex_walleted:"FedEx",dhl_express:"DHL"})[String(c||"").toLowerCase()]||c||"";
+async function fillShip(rows){
+  const ids=rows.filter(i=>PAID.includes(i.status)&&!ASKED.has(i.id)).map(i=>i.id); if(!ids.length)return;
+  ids.forEach(id=>ASKED.add(id));
+  for(let k=0;k<ids.length;k+=200){const {data}=await sb.rpc("crm_invoice_shipments",{p_ids:ids.slice(k,k+200)});Object.assign(SHIP,data||{});}
+  if(document.getElementById("st").value!=="drafts")render();
+}
+function statusCell(i,up,d){
+  const s=SHIP[i.id];
+  if(PAID.includes(i.status)&&s){const u=trackUrl(s),dl=/deliver/i.test(s.delivery_status||"");
+    const lbl=(dl?"Delivered":"Shipped")+" ✓";
+    return `${u?`<a class="pill paid shipbtn" target="_blank" rel="noopener" href="${esc(u)}" title="Open ${esc(carrierName(s.carrier))} tracking">${lbl}</a>`:`<span class="pill paid shipbtn">${lbl}</span>`}<div class="mut">${esc(dshort(s.ship_date))} · ${esc(carrierName(s.carrier))}${s.tracking?" "+esc(s.tracking):""}</div><div class="mut">Paid ${esc(dshort(i.paid_at))}</div>`;}
+  return `<span class="pill ${PAID.includes(i.status)?"paid":up&&d>7?"due":up?"":"gray"}">${esc(up?(d>7?"Unpaid "+d+"d":"Unpaid"):PAID.includes(i.status)?"Paid":i.status.toLowerCase())}</span>${i.paid_at?`<div class="mut">${esc(dshort(i.paid_at))}</div>`:""}${PAID.includes(i.status)&&ASKED.has(i.id)?'<div class="mut">Not shipped yet</div>':""}`;
 }
 let DRAFTS=null;
 async function renderDrafts(){
@@ -43,9 +69,10 @@ function render(){
   main.innerHTML=`<div class="stats"><div class="stat hot"><b>${money(sum(unpaid))}</b><span>${unpaid.length} unpaid</span></div><div class="stat ${old.length?"hot":""}"><b>${old.length}</b><span>Unpaid over 7 days</span></div><div class="stat"><b>${money(sum(m30))}</b><span>Paid in the last 30 days (${m30.length})</span></div></div>
   <div class="box">${L.length?`<table><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th><th>Status</th><th class="hide-sm">Rep</th><th>Sent</th><th></th></tr></thead><tbody>${L.slice(0,600).map((i,k)=>{const d=daysSince(i.sent_at),up=UNPAID.includes(i.status);return `<tr><td><b>${esc(i.invoice_number||"")}</b></td>
   <td>${i.customer_id?`<a href="customers.html#c=${i.customer_id}">${esc(i.customer_name||i.company||i.customer_email)}</a>`:esc(i.customer_email||"")}<div class="mut">${esc(i.company&&i.customer_name?i.company:i.customer_email||"")}</div></td>
-  <td>${money(i.amount,i.currency)}</td><td><span class="pill ${PAID.includes(i.status)?"paid":up&&d>7?"due":up?"":"gray"}">${esc(up?(d>7?"Unpaid "+d+"d":"Unpaid"):PAID.includes(i.status)?"Paid":i.status.toLowerCase())}</span>${i.paid_at?`<div class="mut">${esc(dshort(i.paid_at))}</div>`:""}</td>
+  <td>${money(i.amount,i.currency)}</td><td>${statusCell(i,up,d)}</td>
   <td class="hide-sm">${esc(i.rep_name||"")}</td><td>${esc(dshort(i.sent_at))}</td>
   <td style="white-space:nowrap">${up?`<button class="btn acc" data-paid="${ALL.indexOf(i)}">Mark paid</button> <button class="btn" data-chg="${ALL.indexOf(i)}">Change</button> <button class="btn" data-fu="${ALL.indexOf(i)}">Follow up</button> <button class="btn" data-cxl="${ALL.indexOf(i)}" title="Cancel this unpaid invoice">Cancel</button>`:""}${i.payer_link&&/^https:\/\//.test(i.payer_link)?` <a class="btn" target="_blank" rel="noopener" href="${esc(i.payer_link)}">PayPal</a>`:""}</td></tr>`}).join("")}</tbody></table>`:'<div class="empty">No invoices here.</div>'}</div>`;
+  setTimeout(()=>fillShip(L.slice(0,600)),0);
 }
 async function followUp(i){
   if(!i.customer_email)return alert("This invoice has no customer email to attach a lead to.");

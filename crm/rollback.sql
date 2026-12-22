@@ -12,6 +12,11 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+-- Dec 22: Shipped button on Invoices
+drop function if exists public.crm_invoice_shipments(bigint[]);
+drop index if exists public.purchases_invoice_idx;
+drop index if exists public.shipments_order_number_idx;
+drop index if exists public.shipments_recipient_email_idx;
 -- Dec 22: Inventory Sold / Deleted views
 drop function if exists public.crm_inventory_gone(text,text,date,text,text,int,int);
 drop index if exists public.purchases_listing_idx;
