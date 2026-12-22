@@ -1,8 +1,9 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Inventory</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261217g">
+<link rel="stylesheet" href="crm.css?v=20261222a">
 <style>.thumb{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#f1f5f9;display:block}
+.unusual{opacity:.75}
 .lastsold{margin-top:4px;font-size:11px;color:#1d4ed8;cursor:pointer;line-height:1.3}.lastsold:hover{text-decoration:underline}
 .hold{display:inline-block;margin-top:4px;background:#fff4e5;color:#b45309;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700}
 .nophoto{width:56px;height:56px;border-radius:8px;background:#f1f5f9;color:var(--mut);font-size:10px;display:flex;align-items:center;justify-content:center;text-align:center}
@@ -20,8 +21,8 @@
   <span class="mut" id="sum"></span>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js?v=20261217g"></script>
-<script src="cart.js?v=20261217g"></script>
+<script src="crm-common.js?v=20261222a"></script>
+<script src="cart.js?v=20261222a"></script>
 <script>
 {
 const {sb,esc,money,today,addDays,toast,uomFmt}=CRM; CRM.header("Inventory","inventory.html");
@@ -49,7 +50,7 @@ function query(){
 async function load(reset){
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
   const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
-  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",uom:uomFmt(r.uom),account:S(),photo:/^https:\/\//.test(r.url||"")?r.url:"",dm:String(r.id)}));
+  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",uom:uomFmt(r.uom),account:S(),photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",dmUrl:/^https:\/\/www\.dotmed\.com\/listing\//i.test(r.url||"")?r.url:"",dm:String(r.id)}));
   await fillPhotos(); await fillHolds(); setTimeout(fillHist,0);
   DONE=(data||[]).length<N;PAGE++;document.getElementById("sum").textContent=`${(count??ROWS.length).toLocaleString()} in stock`;render();
 }
@@ -59,7 +60,7 @@ async function fillPhotos(){
   const need=ROWS.filter(r=>r.account&&!r.photo&&!r.photoChecked).map(r=>(r.photoChecked=true,r.dm));
   if(!need.length)return;
   const {data}=await sb.from("listing_photos").select("id,url").in("id",need);
-  for(const p of data||[]){const r=ROWS.find(x=>x.dm===String(p.id)&&!x.photo);if(r&&/^https:\/\//.test(p.url||""))r.photo=p.url;}
+  for(const p of data||[]){const r=ROWS.find(x=>x.dm===String(p.id)&&!x.photo);if(r&&/^https:\/\//.test(p.url||"")&&!/dotmed\.com\/listing/i.test(p.url))r.photo=p.url;}
 }
 // holds placed by reps' carts (inventory_holds)
 async function fillHolds(){
@@ -90,10 +91,12 @@ async function priceHistory(r){
   if(error){$("#ph").textContent=error.message;return;}
   const st=h&&h.stats,sales=(h&&h.sales)||[];
   if(!st){$("#ph").textContent="No past sales found for this REF.";return;}
-  $("#ph").innerHTML=`<div class="stats" style="margin-top:0"><div class="stat"><b>${money(st.last_price)}</b><span>Last sold · ${esc(CRM.dshort(st.last_date))}</span></div><div class="stat"><b>${money(st.avg)}</b><span>Average of ${st.n} sale${st.n>1?"s":""}</span></div><div class="stat"><b>${money(st.min)} – ${money(st.max)}</b><span>Lowest – highest</span></div></div>
+  $("#ph").innerHTML=`<div class="stats" style="margin-top:0"><div class="stat"><b>${money(st.last_price)}</b><span>Last sold · ${esc(CRM.dshort(st.last_date))}</span></div><div class="stat"><b>${money(st.avg)}</b><span>Average of ${st.n} sale${st.n>1?"s":""}</span></div><div class="stat"><b>${money(st.min)} – ${money(st.max)}</b><span>Lowest – highest</span></div></div>${st.set_aside?`<p class="mut">${st.set_aside} sale${st.set_aside>1?"s":""} set aside as unusual (more than 3× above or below the typical ${money(st.median)} each) — usually a loose piece vs a full box, or a different size under the same REF. They're flagged below.</p>`:""}
   <p class="mut">Matched on REF ${esc(r.ref||"")}${r.account?" and listing #"+esc(r.dm):""}. Check the line text — a loose piece and a full box can share a REF.</p>
-  <table><thead><tr><th>Date</th><th>Customer</th><th>Qty</th><th>Price</th><th class="hide-sm">Rep</th></tr></thead><tbody>${sales.map(x=>`<tr><td style="white-space:nowrap">${esc(CRM.dshort(x.order_date))}</td><td>${esc(x.customer_name||x.company||x.customer_email||"")}<div class="mut">${esc(x.item||"")}</div></td><td>${esc(x.qty??"")}</td><td style="white-space:nowrap"><b>${money(x.price)}</b> each<div class="mut">${Number(x.qty)>1?esc(x.qty)+" × = "+money(x.line_total)+" · ":""}${esc(x.source||"")}</div></td><td class="hide-sm">${esc(x.rep||"")}</td></tr>`).join("")}</tbody></table>`;
+  <table><thead><tr><th>Date</th><th>Customer</th><th>Qty</th><th>Price</th><th class="hide-sm">Rep</th></tr></thead><tbody>${sales.map(x=>`<tr><td style="white-space:nowrap">${esc(CRM.dshort(x.order_date))}</td><td>${esc(x.customer_name||x.company||x.customer_email||"")}<div class="mut">${esc(x.item||"")}</div></td><td>${esc(x.qty??"")}</td><td style="white-space:nowrap"${x.unusual?' class="unusual"':""}><b>${money(x.price)}</b> each${x.unusual?'<div class="pill due" title="More than 3× above or below this item\'s typical price — left out of last sold, average and range">Unusual · not counted</div>':""}<div class="mut">${Number(x.qty)>1?esc(x.qty)+" × = "+money(x.line_total)+" · ":""}${esc(x.source||"")}</div></td><td class="hide-sm">${esc(x.rep||"")}</td></tr>`).join("")}</tbody></table>`;
 }
+// a photo that won't load becomes "No photo" instead of a broken image
+window.noPhoto=img=>{const d=document.createElement("div");d.className="nophoto";d.textContent="No photo";img.replaceWith(d);};
 // full-screen photo
 function bigPhoto(r){
   const ov=document.createElement("div");ov.className="lightbox";ov.tabIndex=-1;
@@ -104,9 +107,9 @@ function bigPhoto(r){
 }
 function render(){
   const t=today(),soon=addDays(t,90);
-  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy">`:'<div class="nophoto">No photo</div>'}</td><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div>${(r.holds||[]).map(h=>`<div class="hold">On hold: ${h.qty} — ${esc(h.rep_name)}${h.customer?` (${esc(h.customer)})`:""}</div>`).join("")}</td>
+  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy" onerror="noPhoto(this)">`:'<div class="nophoto">No photo</div>'}</td><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div>${(r.holds||[]).map(h=>`<div class="hold">On hold: ${h.qty} — ${esc(h.rep_name)}${h.customer?` (${esc(h.customer)})`:""}</div>`).join("")}</td>
   <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${/^2099/.test(r.exp||"")?'<span class="mut">No expiry</span>':esc(r.exp||"")}</td><td>${r.qty??""}${r.held?`<div class="mut">${Math.max(0,(r.qty||0)-r.held)} free</div>`:""}</td><td style="white-space:nowrap">${r.uom?`<b>${esc(r.uom)}</b>${r.uomPartial?'<div class="mut">count per unit missing</div>':""}`:'<span class="pill due">UOM missing</span>'}</td><td>${money(r.price)}${r.price&&r.uom?`<div class="mut">per ${esc(r.uom)}</div>`:""}${r.hist?`<div class="lastsold" data-hist="${i}">Last sold ${money(r.hist.last_price)} · ${esc(CRM.dshort(r.hist.last_date))}<br>${r.hist.n} sale${r.hist.n>1?"s":""} · avg ${money(r.hist.avg)}</div>`:(r.histDone?'<div class="mut" style="font-size:11px">No past sales found</div>':"")}</td>
-  <td style="white-space:nowrap">${r.account?(r.held&&(r.qty||0)-r.held<=0&&!(r.holds||[]).some(h=>h.rep_email===U.ME)?`<button class="btn" disabled title="All on hold">All on hold</button> `:`<button class="btn acc" data-add="${i}">Add to cart</button> `):""}<button class="btn" data-hist="${i}">Price history</button> <button class="btn" data-buyers="${i}">Who wants it</button>${r.dm?` <a class="btn" target="_blank" rel="noopener" href="https://www.dotmed.com/listing/${esc(r.dm)}">DotMed #${esc(r.dm)}</a>`:""}</td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">Nothing in stock matches.</div>';
+  <td style="white-space:nowrap">${r.account?(r.held&&(r.qty||0)-r.held<=0&&!(r.holds||[]).some(h=>h.rep_email===U.ME)?`<button class="btn" disabled title="All on hold">All on hold</button> `:`<button class="btn acc" data-add="${i}">Add to cart</button> `):""}<button class="btn" data-hist="${i}">Price history</button> <button class="btn" data-buyers="${i}">Who wants it</button>${r.dm?` <a class="btn" target="_blank" rel="noopener" href="${esc(r.dmUrl||"https://www.dotmed.com/listing/"+r.dm)}">DotMed #${esc(r.dm)}</a>`:""}</td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">Nothing in stock matches.</div>';
   const m=document.getElementById("more");if(m)m.onclick=()=>load(false);
 }
 async function buyers(r){

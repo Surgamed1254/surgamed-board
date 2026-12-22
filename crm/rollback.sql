@@ -21,6 +21,7 @@ drop function if exists public.crm_price_summary(jsonb);
 drop function if exists public.crm_price_history(text, text, text, text, int);
 drop function if exists public.crm_customer_comms(bigint, int);
 drop function if exists public.crm_ref_key(text);
+drop function if exists public.crm_listing_photo(text, text);
 
 -- Restore the pipeline view exactly as saved.
 drop view if exists public.crm_pipeline_cards;

@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Pick list & orders</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261217g">
+<link rel="stylesheet" href="crm.css?v=20261222a">
 <style>
 .tabs2{display:flex;gap:6px;margin:0 0 14px}.tabs2 button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 16px;font-weight:700;cursor:pointer;font-size:14px}.tabs2 button.on{background:var(--b);color:#fff;border-color:var(--b)}
 .ord{background:#fff;border:1px solid var(--line);border-radius:10px;margin-bottom:14px;overflow:hidden}
@@ -31,7 +31,7 @@
   <div class="tabs2"><button id="tPick" class="on">To pick</button><button id="tShip">Shipped</button></div>
   <div id="main"><div class="empty">Loading…</div></div>
 </main>
-<script src="crm-common.js?v=20261217g"></script>
+<script src="crm-common.js?v=20261222a"></script>
 <script>
 {
 const {sb,esc,money,uomFmt,dshort,toast}=CRM; CRM.header("Pick list & orders","orders.html");
@@ -74,7 +74,7 @@ function render(){
       ${TAB==="pick"&&lines.length?`<span class="pill ${picked===lines.length?"paid":""}">${picked}/${lines.length} picked</span>`:""}</div>`;
     const ship=o.ship_to?`<div class="trk mut">Ship to: ${esc(o.ship_to)}</div>`:"";
     const body=lines.length?lines.map(l=>{const m=MARKS[o.key+"|"+l.line_key],u=uomFmt(l.uom);return `<div class="ln${m&&TAB==="pick"?" done":""}">
-      ${l.photo?`<img class="thumb" src="${esc(l.photo)}" data-big="${oi}|${esc(l.line_key)}" alt="Photo of ${esc(l.ref||l.name||"item")}" loading="lazy">`:'<div class="nophoto">No photo</div>'}
+      ${l.photo?`<img class="thumb" src="${esc(l.photo)}" data-big="${oi}|${esc(l.line_key)}" alt="Photo of ${esc(l.ref||l.name||"item")}" loading="lazy" onerror="noPhoto(this)">`:'<div class="nophoto">No photo</div>'}
       <div><div class="nm"><b>${esc(l.name||"")}</b></div><div class="mut">${esc([l.mfg,l.ref&&"REF "+l.ref,l.account,l.listing_id&&"listing #"+l.listing_id].filter(Boolean).join(" · "))}${l.exp&&!/^2099/.test(l.exp)?" · exp "+esc(l.exp):""}</div>
       ${m&&TAB==="pick"?`<div class="ok" style="font-size:12px">Picked by ${esc(m.picked_by)} · ${esc(new Date(m.picked_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))}</div>`:""}</div>
       <div style="display:flex;gap:14px;align-items:center"><div class="q">${esc(l.qty??"")}<small>${u?esc(uomWords(u)):'<span class="late">UOM missing</span>'}</small></div>
@@ -83,6 +83,7 @@ function render(){
     return `<div class="ord">${head}${TAB==="pick"?ship:""}${body}${trk}</div>`;
   }).join("");
 }
+window.noPhoto=img=>{const d=document.createElement("div");d.className="nophoto";d.textContent="No photo";img.replaceWith(d);};
 function bigPhoto(src,cap){
   const ov=document.createElement("div");ov.className="lightbox";ov.innerHTML=`<img src="${esc(src)}" alt="${esc(cap)}"><div class="cap">${esc(cap)}</div><button class="btn" aria-label="Close">✕ Close</button>`;
   document.body.appendChild(ov);const close=()=>{ov.remove();document.removeEventListener("keydown",k);};const k=e=>{if(e.key==="Escape")close();};document.addEventListener("keydown",k);ov.onclick=close;
