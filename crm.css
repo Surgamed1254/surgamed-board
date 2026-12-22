@@ -35,3 +35,31 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f1f6fb}
 .li{padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px}
 #crm-toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#1a2330;color:#fff;padding:9px 16px;border-radius:8px;display:none;z-index:60;font-size:13px}
 @media(max-width:640px){.hide-sm{display:none}table{font-size:12px}}
+/* Phone layout (Dec 22, 2026): one-line swipeable menu, tables become cards, bigger tap targets */
+@media(max-width:700px){
+  header{position:sticky;top:0;z-index:30;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));gap:6px}
+  header::-webkit-scrollbar{display:none}
+  header h1{font-size:15px;flex:0 0 auto;white-space:nowrap}
+  header a,header button{flex:0 0 auto;padding:8px 12px;font-size:13px;white-space:nowrap}
+  #who{display:none}
+  .ctl{padding:8px 10px;gap:6px}
+  .ctl input[type=search],.ctl input[type=text],.ctl input:not([type]){flex:1 1 100%;font-size:16px}
+  .ctl select{flex:1 1 calc(50% - 6px);font-size:15px;padding:9px 8px}
+  .ctl .btn{flex:1 1 100%;text-align:center}
+  main{padding:10px 8px calc(96px + env(safe-area-inset-bottom))}
+  .box{padding:4px 12px;overflow:visible}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.stat b{font-size:22px}
+  .box table:not(.keep) thead,.drw table:not(.keep) thead{display:none}
+  .box table:not(.keep),.box table:not(.keep) tbody,.drw table:not(.keep),.drw table:not(.keep) tbody{display:block;width:100%}
+  .box table:not(.keep) tr,.drw table:not(.keep) tr{display:block;padding:10px 0;border-bottom:1px solid var(--line)}
+  .box table:not(.keep) tr::after,.drw table:not(.keep) tr::after{content:"";display:block;clear:both}
+  .box table:not(.keep) td,.drw table:not(.keep) td{display:block;border:0;padding:3px 0;white-space:normal!important;width:auto!important;font-size:13px}
+  .box table:not(.keep) td[data-label]:not([data-label=""])::before,.drw table:not(.keep) td[data-label]:not([data-label=""])::before{content:attr(data-label);display:inline-block;min-width:72px;font-size:11px;font-weight:700;color:var(--mut);margin-right:6px;vertical-align:top}
+  .box table:not(.keep) td:has(> img.thumb),.box table:not(.keep) td:has(> .nophoto){float:left;margin:0 12px 4px 0}
+  .box table:not(.keep) td:has(> img.thumb)::before,.box table:not(.keep) td:has(> .nophoto)::before{display:none!important}
+  .btn{padding:10px 13px;font-size:13px;margin:3px 3px 3px 0}
+  .drw{padding:12px 14px calc(24px + env(safe-area-inset-bottom))}
+  .drw input,.drw select,.drw textarea{font-size:16px}
+  .row{flex-wrap:wrap}
+  #crm-toast{bottom:calc(80px + env(safe-area-inset-bottom));max-width:92vw}
+}

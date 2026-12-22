@@ -12,6 +12,14 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+-- Dec 22: upload dates for Inventory sort/filter
+drop view if exists public.crm_inventory_listings;
+drop trigger if exists crm_listing_first_seen on public.listings;
+drop trigger if exists crm_upload_log_first_seen on public.ai_upload_log;
+drop function if exists public.crm_listing_first_seen_ins();
+drop function if exists public.crm_upload_log_first_seen();
+drop function if exists public.crm_sku_date(text);
+drop table if exists public.listing_first_seen;
 drop trigger if exists crm_holds_stock_watch on public.listings;
 drop function if exists public.crm_holds_stock_watch();
 drop table if exists public.inventory_holds;

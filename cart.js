@@ -61,7 +61,7 @@ window.CART = (function () {
   .sug{border:1px solid var(--line);border-radius:8px;max-height:180px;overflow:auto;margin-top:4px}.sug div{padding:7px 9px;cursor:pointer;font-size:13px}.sug div:hover{background:#f1f6fb}
   .linkbox{display:flex;gap:6px;margin-top:6px}.linkbox input{flex:1}
   .phx{font-size:12px;color:#1d4ed8;background:#eef4ff;border-radius:6px;padding:4px 8px;margin:4px 0}
-  .pick{position:fixed;inset:0;background:rgba(16,32,48,.35);z-index:60;display:flex;align-items:center;justify-content:center}.pick>div{background:#fff;border-radius:12px;padding:16px;width:min(360px,92vw)}.pick button{display:block;width:100%;text-align:left;margin:6px 0}`;
+  @media(max-width:700px){#cartBtn{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:11px 16px;font-size:14px;max-width:55vw}}.pick{position:fixed;inset:0;background:rgba(16,32,48,.35);z-index:60;display:flex;align-items:center;justify-content:center}.pick>div{background:#fff;border-radius:12px;padding:16px;width:min(360px,92vw)}.pick button{display:block;width:100%;text-align:left;margin:6px 0}`;
   document.head.appendChild(css);
   const btn = document.createElement("button"); btn.id = "cartBtn"; document.body.appendChild(btn);
   btn.onclick = () => open();

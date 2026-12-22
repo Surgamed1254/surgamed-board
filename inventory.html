@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Inventory</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261222b">
+<link rel="stylesheet" href="crm.css?v=20261222c">
 <style>.thumb{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#f1f5f9;display:block}
 .unusual{opacity:.75}
 .lastsold{margin-top:4px;font-size:11px;color:#1d4ed8;cursor:pointer;line-height:1.3}.lastsold:hover{text-decoration:underline}
@@ -18,14 +18,16 @@
   <select id="src"><option value="SurgaMed">SurgaMed (DotMed)</option><option value="ShortDated Surgical">ShortDated Surgical (DotMed)</option><option value="Medstock">Medstock</option></select>
   <label><input type="checkbox" id="nouom"> Missing UOM only</label>
   <select id="exp"><option value="">Any expiry</option><option value="90">Expiring within 90 days</option><option value="in">In date only</option></select>
+  <select id="sort" title="Sort"><option value="exp">Sort: expiry date</option><option value="new">Sort: last uploaded first</option><option value="old">Sort: first uploaded first</option></select>
+  <select id="age" title="Uploaded"><option value="">Uploaded: all time</option><option value="1">Uploaded: past day</option><option value="7">Uploaded: past week</option><option value="14">Uploaded: past 2 weeks</option><option value="30">Uploaded: past month</option><option value="60">Uploaded: past 2 months</option><option value="365">Uploaded: past year</option></select>
   <span class="mut" id="sum"></span>
   <button class="btn pri" id="upBtn" style="margin-left:auto">⬆ Upload Excel</button>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js?v=20261222b"></script>
-<script src="cart.js?v=20261222b"></script>
-<script src="assistant.js?v=20261222b"></script>
-<script src="upload.js?v=20261222b"></script>
+<script src="crm-common.js?v=20261222c"></script>
+<script src="cart.js?v=20261222c"></script>
+<script src="assistant.js?v=20261222c"></script>
+<script src="upload.js?v=20261222c"></script>
 <script>
 {
 const {sb,esc,money,today,addDays,toast,uomFmt}=CRM; CRM.header("Inventory","inventory.html");
@@ -37,23 +39,27 @@ function query(){
   const s=document.getElementById("q").value.trim().replace(/[,%()*"]/g," "),ex=document.getElementById("exp").value,t=today(),nouom=document.getElementById("nouom").checked;
   let q,ors=[];
   if(S()==="Medstock"){
-    q=sb.from("medstock_inventory").select("id,description,manufacturer,ref,lot,exp_date,quantity,dmp,tab,location,package_type,qty_in_package,photo,dmid",{count:"exact"}).eq("active",true);
+    q=sb.from("medstock_inventory").select("id,description,manufacturer,ref,lot,exp_date,quantity,dmp,tab,location,package_type,qty_in_package,photo,dmid,first_seen",{count:"exact"}).eq("active",true);
     if(s)ors=words(s,["description","manufacturer","ref"]);
     if(nouom)ors.push('or(package_type.is.null,package_type.eq."",qty_in_package.is.null,qty_in_package.eq."",qty_in_package.eq.-)');
   }else{
-    q=sb.from("listings").select("id,name,mfg,model,sku,exp_date,quantity,price,url,condition,updated_at,uom",{count:"exact"}).eq("account",S()).eq("in_stock",true).eq("status","running");
+    q=sb.from("crm_inventory_listings").select("id,name,mfg,model,sku,exp_date,quantity,price,url,condition,updated_at,uom,listed_on,listed_est",{count:"exact"}).eq("account",S()).eq("in_stock",true).eq("status","running");
     if(s)ors=words(s,["name","mfg","model","sku"]);
     if(nouom)ors.push('or(uom.is.null,uom.eq."")');
   }
   if(ors.length)q=q.or(`and(${ors.join(",")})`);
   if(ex==="90")q=q.gte("exp_date",t).lte("exp_date",addDays(t,90));
   if(ex==="in")q=q.gte("exp_date",t);
+  // upload date: DotMed = date in the SKU (YYMMDD…), else when the listing first appeared; Medstock = first seen
+  const ms=S()==="Medstock",col=ms?"first_seen":"listed_on",age=document.getElementById("age").value,so=document.getElementById("sort").value;
+  if(age){const d=new Date();d.setDate(d.getDate()-(+age));const ymd=d.toLocaleDateString("en-CA");q=ms?q.gte(col,ymd+"T00:00:00"):q.gte(col,ymd);}
+  if(so==="new"||so==="old"){q=q.order(col,{ascending:so==="old",nullsFirst:false});if(!ms)q=q.order("id",{ascending:so==="old"});return q.range(PAGE*N,PAGE*N+N-1);}
   return q.order("exp_date",{ascending:ex==="90",nullsFirst:false}).range(PAGE*N,PAGE*N+N-1);
 }
 async function load(reset){
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
   const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
-  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",uom:uomFmt(r.uom),account:S(),photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",dmUrl:/^https:\/\/www\.dotmed\.com\/listing\//i.test(r.url||"")?r.url:"",dm:String(r.id)}));
+  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",listed:r.first_seen?String(r.first_seen).slice(0,10):"",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",listed:r.listed_on||"",listedEst:!!r.listed_est,uom:uomFmt(r.uom),account:S(),photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",dmUrl:/^https:\/\/www\.dotmed\.com\/listing\//i.test(r.url||"")?r.url:"",dm:String(r.id)}));
   await fillPhotos(); await fillHolds(); setTimeout(fillHist,0);
   DONE=(data||[]).length<N;PAGE++;document.getElementById("sum").textContent=`${(count??ROWS.length).toLocaleString()} in stock`;render();
 }
@@ -110,7 +116,7 @@ function bigPhoto(r){
 }
 function render(){
   const t=today(),soon=addDays(t,90);
-  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy" onerror="noPhoto(this)">`:'<div class="nophoto">No photo</div>'}</td><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div>${(r.holds||[]).map(h=>`<div class="hold"${h.conflict_at?' style="background:#fde8e8;color:#b91c1c"':""}>On hold: ${h.qty} — ${esc(h.rep_name)}${h.customer?` (${esc(h.customer)})`:""}${h.conflict_at?` · ⚠️ ${esc(h.conflict_note||"sold elsewhere")} — rep notified`:""}</div>`).join("")}</td>
+  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy" onerror="noPhoto(this)">`:'<div class="nophoto">No photo</div>'}</td><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot,r.listed&&(r.listedEst?"listed ≈ ":"listed ")+CRM.dshort(r.listed)].filter(Boolean).join(" · "))}</div>${(r.holds||[]).map(h=>`<div class="hold"${h.conflict_at?' style="background:#fde8e8;color:#b91c1c"':""}>On hold: ${h.qty} — ${esc(h.rep_name)}${h.customer?` (${esc(h.customer)})`:""}${h.conflict_at?` · ⚠️ ${esc(h.conflict_note||"sold elsewhere")} — rep notified`:""}</div>`).join("")}</td>
   <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${/^2099/.test(r.exp||"")?'<span class="mut">No expiry</span>':esc(r.exp||"")}</td><td>${r.qty??""}${r.held?`<div class="mut">${Math.max(0,(r.qty||0)-r.held)} free</div>`:""}</td><td style="white-space:nowrap">${r.uom?`<b>${esc(r.uom)}</b>${r.uomPartial?'<div class="mut">count per unit missing</div>':""}`:'<span class="pill due">UOM missing</span>'}</td><td>${money(r.price)}${r.price&&r.uom?`<div class="mut">per ${esc(r.uom)}</div>`:""}${r.hist?`<div class="lastsold" data-hist="${i}">Last sold ${money(r.hist.last_price)} · ${esc(CRM.dshort(r.hist.last_date))}<br>${r.hist.n} sale${r.hist.n>1?"s":""} · avg ${money(r.hist.avg)}</div>`:(r.histDone?'<div class="mut" style="font-size:11px">No past sales found</div>':"")}</td>
   <td style="white-space:nowrap">${r.account?(r.held&&(r.qty||0)-r.held<=0&&!(r.holds||[]).some(h=>h.rep_email===U.ME)?`<button class="btn" disabled title="All on hold">All on hold</button> `:`<button class="btn acc" data-add="${i}">Add to cart</button> `):""}<button class="btn" data-hist="${i}">Price history</button> <button class="btn" data-buyers="${i}">Who wants it</button>${r.dm?` <a class="btn" target="_blank" rel="noopener" href="${esc(r.dmUrl||"https://www.dotmed.com/listing/"+r.dm)}">DotMed #${esc(r.dm)}</a>`:""}</td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">Nothing in stock matches.</div>';
   const m=document.getElementById("more");if(m)m.onclick=()=>load(false);
@@ -130,7 +136,7 @@ async function buyers(r){
 }
 main.addEventListener("click",e=>{const hh=e.target.closest("[data-hist]");if(hh)return priceHistory(ROWS[+hh.dataset.hist]);const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
-document.getElementById("src").onchange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);
+document.getElementById("src").onchange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("age").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>

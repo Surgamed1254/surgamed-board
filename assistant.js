@@ -15,7 +15,7 @@ window.ASSIST = (function () {
   .am.me{margin-left:auto;background:#1f4e78;color:#fff;border-bottom-right-radius:4px}.am.bot{background:#fff;border:1px solid #e2e8f0;border-bottom-left-radius:4px}.am a{color:inherit;text-decoration:underline}
   .am.wait{color:#64748b;font-style:italic}#asForm{display:flex;gap:6px;padding:10px;border-top:1px solid #e2e8f0}#asForm textarea{flex:1;resize:none;height:56px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:14px Arial,sans-serif}
   #asForm button{background:#d6127e;color:#fff;border:0;border-radius:8px;padding:0 16px;font-weight:700;cursor:pointer}.asHint{font-size:11px;color:#64748b;padding:0 12px 8px}
-  @media(max-width:640px){#asBtn{padding:11px 16px;font-size:14px}}`;
+  @media(max-width:700px){#asBtn{padding:11px 16px;font-size:14px;left:12px;bottom:calc(12px + env(safe-area-inset-bottom))}#asPanel{left:0;right:0;top:0;bottom:0;width:100%;height:100%;height:100dvh;border-radius:0;z-index:70}#asPanel textarea,#asPanel input{font-size:16px}}`;
   document.head.appendChild(css);
   const btn = document.createElement("button"); btn.id = "asBtn"; btn.textContent = "💬 Assistant"; document.body.appendChild(btn);
   const panel = document.createElement("div"); panel.id = "asPanel";

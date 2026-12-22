@@ -25,6 +25,12 @@ window.CRM = (function () {
   // Installable app (PWA)
   let deferred = null;
   window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferred = e; const b = document.getElementById("crm-install"); if (b) { b.style.display = ""; b.onclick = async () => { deferred.prompt(); await deferred.userChoice; deferred = null; b.style.display = "none"; }; } });
+  // Phone layout: keep the current page's tab in view in the swipeable menu
+  function showActiveTab() { const h = document.querySelector("header"); const on = h && h.querySelector("a.on"); if (on && h.scrollWidth > h.clientWidth) h.scrollLeft = Math.max(0, on.offsetLeft - 90); }
+  window.addEventListener("load", showActiveTab); setTimeout(showActiveTab, 300);
+  // Phone layout: label each table cell with its column name so rows can show as cards (see crm.css)
+  function labelTables() { document.querySelectorAll("table").forEach(t => { const hs = [...t.querySelectorAll("thead th")].map(th => th.textContent.trim()); if (!hs.length) return; t.querySelectorAll("tbody tr").forEach(tr => { let k = 0; [...tr.children].forEach(td => { if (!td.hasAttribute("data-label")) td.setAttribute("data-label", hs[k] || ""); k += +(td.getAttribute("colspan") || 1); }); }); }); }
+  let lblT = 0; new MutationObserver(() => { if (lblT) return; lblT = requestAnimationFrame(() => { lblT = 0; labelTables(); }); }).observe(document.documentElement, { childList: true, subtree: true });
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   function gate(main, msg) {
     main.innerHTML = `<div style="text-align:center;padding:40px"><p>${esc(msg || "Sign in with your SurgaMed Microsoft account to continue.")}</p><button class="btn pri" id="ms">Sign in with Microsoft</button></div>`;
