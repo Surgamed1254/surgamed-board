@@ -12,6 +12,10 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+-- Dec 22: Inventory Sold / Deleted views
+drop function if exists public.crm_inventory_gone(text,text,date,text,text,int,int);
+drop index if exists public.purchases_listing_idx;
+drop index if exists public.ddq_listing_idx;
 -- Dec 22: upload dates for Inventory sort/filter
 drop view if exists public.crm_inventory_listings;
 drop trigger if exists crm_listing_first_seen on public.listings;

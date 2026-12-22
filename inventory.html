@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Inventory</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261222c">
+<link rel="stylesheet" href="crm.css?v=20261222d">
 <style>.thumb{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#f1f5f9;display:block}
 .unusual{opacity:.75}
 .lastsold{margin-top:4px;font-size:11px;color:#1d4ed8;cursor:pointer;line-height:1.3}.lastsold:hover{text-decoration:underline}
@@ -15,6 +15,7 @@
 <header></header>
 <div class="ctl">
   <input id="q" type="search" placeholder="Search item, manufacturer, ref / SKU" style="min-width:260px">
+  <select id="view" title="Show"><option value="stock">In stock</option><option value="sold">Sold</option><option value="deleted">Deleted</option></select>
   <select id="src"><option value="SurgaMed">SurgaMed (DotMed)</option><option value="ShortDated Surgical">ShortDated Surgical (DotMed)</option><option value="Medstock">Medstock</option></select>
   <label><input type="checkbox" id="nouom"> Missing UOM only</label>
   <select id="exp"><option value="">Any expiry</option><option value="90">Expiring within 90 days</option><option value="in">In date only</option></select>
@@ -24,10 +25,10 @@
   <button class="btn pri" id="upBtn" style="margin-left:auto">⬆ Upload Excel</button>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js?v=20261222c"></script>
-<script src="cart.js?v=20261222c"></script>
-<script src="assistant.js?v=20261222c"></script>
-<script src="upload.js?v=20261222c"></script>
+<script src="crm-common.js?v=20261222d"></script>
+<script src="cart.js?v=20261222d"></script>
+<script src="assistant.js?v=20261222d"></script>
+<script src="upload.js?v=20261222d"></script>
 <script>
 {
 const {sb,esc,money,today,addDays,toast,uomFmt}=CRM; CRM.header("Inventory","inventory.html");
@@ -56,7 +57,44 @@ function query(){
   if(so==="new"||so==="old"){q=q.order(col,{ascending:so==="old",nullsFirst:false});if(!ms)q=q.order("id",{ascending:so==="old"});return q.range(PAGE*N,PAGE*N+N-1);}
   return q.order("exp_date",{ascending:ex==="90",nullsFirst:false}).range(PAGE*N,PAGE*N+N-1);
 }
+const V=()=>document.getElementById("view").value;
+const REASON={"deleted":"Deleted","physical-deleted":"Not on the shelf (stock count)","expired":"Expired","removed-on-dotmed":"Removed on DotMed","consolidated":"Merged into another listing","replaced":"Replaced by a re-upload","transferred":"Moved to the other account","pending-delete":"Delete pending"};
+function viewUI(){
+  const v=V(),gone=v!=="stock",word=v==="sold"?"Sold":v==="deleted"?"Deleted":"Uploaded";
+  document.getElementById("exp").style.display=gone?"none":"";document.getElementById("nouom").parentElement.style.display=gone?"none":"";
+  const so=document.getElementById("sort");so.options[0].hidden=gone;if(gone&&so.value==="exp")so.value="new";
+  so.options[1].text=gone?`Sort: newest ${word.toLowerCase()} first`:"Sort: last uploaded first";so.options[2].text=gone?`Sort: oldest ${word.toLowerCase()} first`:"Sort: first uploaded first";
+  for(const o of document.getElementById("age").options)o.text=word+": "+o.text.replace(/^[^:]+:\s*/,"");
+}
+let GONE=null;
+async function loadGone(reset){
+  if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
+  if(S()==="Medstock"){main.innerHTML='<div class="empty">Sold and Deleted are for the DotMed accounts (SurgaMed and ShortDated Surgical).</div>';document.getElementById("sum").textContent="";return;}
+  const age=document.getElementById("age").value;let since=null;if(age){const d=new Date();d.setDate(d.getDate()-(+age));since=d.toLocaleDateString("en-CA");}
+  const {data,error}=await sb.rpc("crm_inventory_gone",{p_mode:V(),p_account:S(),p_since:since,p_q:document.getElementById("q").value.trim(),p_sort:document.getElementById("sort").value==="old"?"old":"new",p_offset:PAGE*N,p_limit:N});
+  if(error||!data){main.innerHTML=`<div class="empty">${esc(error?error.message:"Not available")}</div>`;return;}
+  GONE=data;
+  ROWS=ROWS.concat((data.rows||[]).map(r=>({gone:V(),id:r.listing_id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,sku:r.sku,exp:r.exp_date,uom:uomFmt(r.uom),account:S(),dm:String(r.listing_id),
+    photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",date:r.event_date,approx:!!r.date_approx||r.source==="Marked sold on DotMed",
+    qty:V()==="sold"?r.qty:r.quantity,price:V()==="sold"?r.price_each:r.price,line:r.line_total,listedPrice:!!r.price_listed,customer:r.customer,email:r.customer_email,rep:r.rep,source:r.source,
+    reason:REASON[r.status]||r.status||"",by:[r.requested_by,r.via].filter(Boolean).join(" · "),note:r.note,stillListed:!!r.in_stock})));
+  await fillPhotos();
+  DONE=(data.rows||[]).length<N;PAGE++;
+  document.getElementById("sum").textContent=V()==="sold"?`${Number(data.count).toLocaleString()} sales · ${Number(data.units).toLocaleString()} units · ${money(data.total)} recorded`:`${Number(data.count).toLocaleString()} deleted`;
+  renderGone();
+}
+function renderGone(){
+  const sold=V()==="sold";
+  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>${sold?"Sold":"Deleted"}</th><th>Qty</th><th>${sold?"Price":"Last price"}</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy" onerror="noPhoto(this)">`:'<div class="nophoto">No photo</div>'}</td>
+  <td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.ref&&"REF "+r.ref,r.sku&&r.sku!==r.ref&&"SKU "+r.sku,"listing #"+r.dm].filter(Boolean).join(" · "))}${r.exp&&!/^2099/.test(r.exp)?" · exp "+esc(r.exp):""}</div>${sold&&r.stillListed?'<div class="pill gray">Partial sale · still listed</div>':""}</td>
+  <td style="white-space:nowrap"><b>${r.approx?"≈ ":""}${esc(CRM.dshort(r.date))}</b>${sold?`<div>${esc(r.customer||"")}</div><div class="mut">${esc([r.rep,r.source].filter(Boolean).join(" · "))}</div>`:`<div>${esc(r.reason)}</div><div class="mut">${esc(r.by)}</div>${r.note?`<div class="mut">${esc(r.note)}</div>`:""}`}</td>
+  <td>${r.qty??'<span class="mut">—</span>'}${r.uom?`<div class="mut">${esc(r.uom)}</div>`:""}</td>
+  <td style="white-space:nowrap">${r.price!=null?`<b>${money(r.price)}</b>${sold?(r.listedPrice?'<div class="mut">listed at (no sale price on file)</div>':`<div class="mut">each${r.qty>1?" · "+money(r.line):""}</div>`):""}`:'<span class="mut">—</span>'}</td>
+  <td style="white-space:nowrap"><button class="btn" data-hist="${i}">Price history</button></td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:`<div class="empty">No ${sold?"sales":"deleted listings"} in this period.</div>`;
+  const m=document.getElementById("more");if(m)m.onclick=()=>loadGone(false);
+}
 async function load(reset){
+  viewUI(); if(V()!=="stock")return loadGone(reset);
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
   const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
   ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",listed:r.first_seen?String(r.first_seen).slice(0,10):"",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",listed:r.listed_on||"",listedEst:!!r.listed_est,uom:uomFmt(r.uom),account:S(),photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",dmUrl:/^https:\/\/www\.dotmed\.com\/listing\//i.test(r.url||"")?r.url:"",dm:String(r.id)}));
@@ -77,7 +115,7 @@ async function fillHolds(){
   const {data}=await sb.from("inventory_holds").select("listing_id,qty,rep_name,rep_email,customer,expires_at,conflict_at,conflict_note").in("listing_id",ids).gt("expires_at",new Date().toISOString());
   for(const r of ROWS){ if(!r.account)continue; r.holds=(data||[]).filter(h=>h.listing_id===r.dm); r.held=r.holds.reduce((t,h)=>t+h.qty,0); }
 }
-window.addEventListener("holds-changed",async()=>{await fillHolds();render();});
+window.addEventListener("holds-changed",async()=>{if(V()!=="stock")return;await fillHolds();render();});
 // "last sold" from past sales, a few rows per request so the page fills in quickly
 let histRun=0;
 async function fillHist(){
@@ -136,7 +174,7 @@ async function buyers(r){
 }
 main.addEventListener("click",e=>{const hh=e.target.closest("[data-hist]");if(hh)return priceHistory(ROWS[+hh.dataset.hist]);const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
-document.getElementById("src").onchange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("age").onchange=()=>load(true);
+document.getElementById("src").onchange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("age").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>
