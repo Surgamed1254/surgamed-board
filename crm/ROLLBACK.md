@@ -11,7 +11,7 @@ In a clone of this repo:
 ```
 git checkout main && git pull
 git checkout origin/backup/pre-crm-2026-12-17 -- pipeline.html
-git rm -q today.html customers.html inventory.html invoices.html orders.html crm-common.js crm.css cart.js sw.js manifest.webmanifest app-icon-192.png app-icon-512.png
+git rm -q today.html customers.html inventory.html invoices.html orders.html crm-common.js crm.css cart.js assistant.js upload.js invoice-actions.js sw.js manifest.webmanifest app-icon-192.png app-icon-512.png
 git commit -m "Undo Dec 17 CRM change" && git push origin main
 ```
 
@@ -25,7 +25,7 @@ Run `crm/rollback.sql` in the Supabase SQL editor. It:
 - puts each lead's follow-up date back to what it was before
 - removes the four new columns on `active_leads`
 
-The cart's server function `cart-invoice` can be switched off by deleting it under Supabase → Edge Functions. Invoices it already created stay in PayPal as normal invoices.
+The board's server functions `cart-invoice` and `board-actions` can be switched off by deleting it under Supabase → Edge Functions. Invoices it already created stay in PayPal as normal invoices.
 
 The saved copies are in the table `crm_backup_20261217`. Keep that table until you're sure you won't need to undo.
 

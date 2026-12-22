@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Inventory</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261222a">
+<link rel="stylesheet" href="crm.css?v=20261222b">
 <style>.thumb{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#f1f5f9;display:block}
 .unusual{opacity:.75}
 .lastsold{margin-top:4px;font-size:11px;color:#1d4ed8;cursor:pointer;line-height:1.3}.lastsold:hover{text-decoration:underline}
@@ -19,10 +19,13 @@
   <label><input type="checkbox" id="nouom"> Missing UOM only</label>
   <select id="exp"><option value="">Any expiry</option><option value="90">Expiring within 90 days</option><option value="in">In date only</option></select>
   <span class="mut" id="sum"></span>
+  <button class="btn pri" id="upBtn" style="margin-left:auto">⬆ Upload Excel</button>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js?v=20261222a"></script>
-<script src="cart.js?v=20261222a"></script>
+<script src="crm-common.js?v=20261222b"></script>
+<script src="cart.js?v=20261222b"></script>
+<script src="assistant.js?v=20261222b"></script>
+<script src="upload.js?v=20261222b"></script>
 <script>
 {
 const {sb,esc,money,today,addDays,toast,uomFmt}=CRM; CRM.header("Inventory","inventory.html");
@@ -65,7 +68,7 @@ async function fillPhotos(){
 // holds placed by reps' carts (inventory_holds)
 async function fillHolds(){
   const ids=ROWS.filter(r=>r.account).map(r=>r.dm); if(!ids.length)return;
-  const {data}=await sb.from("inventory_holds").select("listing_id,qty,rep_name,rep_email,customer,expires_at").in("listing_id",ids).gt("expires_at",new Date().toISOString());
+  const {data}=await sb.from("inventory_holds").select("listing_id,qty,rep_name,rep_email,customer,expires_at,conflict_at,conflict_note").in("listing_id",ids).gt("expires_at",new Date().toISOString());
   for(const r of ROWS){ if(!r.account)continue; r.holds=(data||[]).filter(h=>h.listing_id===r.dm); r.held=r.holds.reduce((t,h)=>t+h.qty,0); }
 }
 window.addEventListener("holds-changed",async()=>{await fillHolds();render();});
@@ -107,7 +110,7 @@ function bigPhoto(r){
 }
 function render(){
   const t=today(),soon=addDays(t,90);
-  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy" onerror="noPhoto(this)">`:'<div class="nophoto">No photo</div>'}</td><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div>${(r.holds||[]).map(h=>`<div class="hold">On hold: ${h.qty} — ${esc(h.rep_name)}${h.customer?` (${esc(h.customer)})`:""}</div>`).join("")}</td>
+  main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${ROWS.map((r,i)=>`<tr><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy" onerror="noPhoto(this)">`:'<div class="nophoto">No photo</div>'}</td><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot].filter(Boolean).join(" · "))}</div>${(r.holds||[]).map(h=>`<div class="hold"${h.conflict_at?' style="background:#fde8e8;color:#b91c1c"':""}>On hold: ${h.qty} — ${esc(h.rep_name)}${h.customer?` (${esc(h.customer)})`:""}${h.conflict_at?` · ⚠️ ${esc(h.conflict_note||"sold elsewhere")} — rep notified`:""}</div>`).join("")}</td>
   <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${/^2099/.test(r.exp||"")?'<span class="mut">No expiry</span>':esc(r.exp||"")}</td><td>${r.qty??""}${r.held?`<div class="mut">${Math.max(0,(r.qty||0)-r.held)} free</div>`:""}</td><td style="white-space:nowrap">${r.uom?`<b>${esc(r.uom)}</b>${r.uomPartial?'<div class="mut">count per unit missing</div>':""}`:'<span class="pill due">UOM missing</span>'}</td><td>${money(r.price)}${r.price&&r.uom?`<div class="mut">per ${esc(r.uom)}</div>`:""}${r.hist?`<div class="lastsold" data-hist="${i}">Last sold ${money(r.hist.last_price)} · ${esc(CRM.dshort(r.hist.last_date))}<br>${r.hist.n} sale${r.hist.n>1?"s":""} · avg ${money(r.hist.avg)}</div>`:(r.histDone?'<div class="mut" style="font-size:11px">No past sales found</div>':"")}</td>
   <td style="white-space:nowrap">${r.account?(r.held&&(r.qty||0)-r.held<=0&&!(r.holds||[]).some(h=>h.rep_email===U.ME)?`<button class="btn" disabled title="All on hold">All on hold</button> `:`<button class="btn acc" data-add="${i}">Add to cart</button> `):""}<button class="btn" data-hist="${i}">Price history</button> <button class="btn" data-buyers="${i}">Who wants it</button>${r.dm?` <a class="btn" target="_blank" rel="noopener" href="${esc(r.dmUrl||"https://www.dotmed.com/listing/"+r.dm)}">DotMed #${esc(r.dm)}</a>`:""}</td></tr>`).join("")}</tbody></table>${DONE?"":`<div class="more"><button class="btn" id="more">Show more</button></div>`}</div>`:'<div class="empty">Nothing in stock matches.</div>';
   const m=document.getElementById("more");if(m)m.onclick=()=>load(false);
@@ -127,7 +130,7 @@ async function buyers(r){
 }
 main.addEventListener("click",e=>{const hh=e.target.closest("[data-hist]");if(hh)return priceHistory(ROWS[+hh.dataset.hist]);const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
-document.getElementById("src").onchange=()=>load(true);document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);
+document.getElementById("src").onchange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>

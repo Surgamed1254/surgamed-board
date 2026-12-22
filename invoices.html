@@ -1,18 +1,20 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Invoices</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261222a">
+<link rel="stylesheet" href="crm.css?v=20261222b">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
 </head><body>
 <header></header>
 <div class="ctl">
-  <select id="st"><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option><option value="all">All</option></select>
+  <select id="st"><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option><option value="all">All</option><option value="drafts">Drafts (not sent)</option></select>
   <select id="rep"><option value="all">All reps</option></select>
   <input id="q" type="search" placeholder="Search invoice #, customer, email" style="min-width:220px">
   <span class="mut">PayPal invoices, checked automatically</span>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js?v=20261222a"></script>
+<script src="crm-common.js?v=20261222b"></script>
+<script src="assistant.js?v=20261222b"></script>
+<script src="invoice-actions.js?v=20261222b"></script>
 <script>
 {
 const {sb,esc,money,dshort,daysSince,toast}=CRM; CRM.header("Invoices","invoices.html");
@@ -23,7 +25,17 @@ function list(){
   return ALL.filter(i=>(st==="all"||(st==="unpaid"&&UNPAID.includes(i.status))||(st==="paid"&&PAID.includes(i.status))||(st==="cancelled"&&!UNPAID.includes(i.status)&&!PAID.includes(i.status)))
     &&(rep==="all"||i.rep_name===rep)&&(!q||[i.invoice_number,i.customer_email,i.customer_name,i.company].join(" ").toLowerCase().includes(q)));
 }
+let DRAFTS=null;
+async function renderDrafts(){
+  main.innerHTML='<div class="empty">Loading drafts from PayPal…</div>';
+  const d=await INVACT.drafts(); if(!d.ok){main.innerHTML=`<div class="empty">${esc(d.error||"Could not load drafts")}</div>`;return;}
+  const q=document.getElementById("q").value.toLowerCase().trim();
+  DRAFTS=(d.drafts||[]).filter(x=>!q||[x.number,x.email,x.name].join(" ").toLowerCase().includes(q));
+  main.innerHTML=`<div class="box">${DRAFTS.length?`<table><thead><tr><th>Draft</th><th>Customer</th><th>Amount</th><th>Created</th><th></th></tr></thead><tbody>${DRAFTS.map((x,k)=>`<tr><td><b>${esc(x.number||"")}</b></td><td>${esc(x.name||"")}<div class="mut">${esc(x.email||"")}</div></td><td>${money(x.total,x.currency)}</td><td>${esc(dshort(x.date))}</td>
+  <td style="white-space:nowrap"><button class="btn acc" data-dsend="${k}">Send</button> <button class="btn" data-dchg="${k}">Change</button> <button class="btn" data-ddel="${k}">Delete</button></td></tr>`).join("")}</tbody></table>`:'<div class="empty">No open drafts.</div>'}</div>`;
+}
 function render(){
+  if(document.getElementById("st").value==="drafts")return renderDrafts();
   const L=list(),sum=a=>a.reduce((s,i)=>s+Number(i.amount||0),0);
   const unpaid=ALL.filter(i=>UNPAID.includes(i.status)&&(document.getElementById("rep").value==="all"||i.rep_name===document.getElementById("rep").value));
   const old=unpaid.filter(i=>daysSince(i.sent_at)>7);
@@ -33,7 +45,7 @@ function render(){
   <td>${i.customer_id?`<a href="customers.html#c=${i.customer_id}">${esc(i.customer_name||i.company||i.customer_email)}</a>`:esc(i.customer_email||"")}<div class="mut">${esc(i.company&&i.customer_name?i.company:i.customer_email||"")}</div></td>
   <td>${money(i.amount,i.currency)}</td><td><span class="pill ${PAID.includes(i.status)?"paid":up&&d>7?"due":up?"":"gray"}">${esc(up?(d>7?"Unpaid "+d+"d":"Unpaid"):PAID.includes(i.status)?"Paid":i.status.toLowerCase())}</span>${i.paid_at?`<div class="mut">${esc(dshort(i.paid_at))}</div>`:""}</td>
   <td class="hide-sm">${esc(i.rep_name||"")}</td><td>${esc(dshort(i.sent_at))}</td>
-  <td style="white-space:nowrap">${up?`<button class="btn acc" data-fu="${ALL.indexOf(i)}">Follow up</button>`:""}${i.payer_link&&/^https:\/\//.test(i.payer_link)?` <a class="btn" target="_blank" rel="noopener" href="${esc(i.payer_link)}">PayPal</a>`:""}</td></tr>`}).join("")}</tbody></table>`:'<div class="empty">No invoices here.</div>'}</div>`;
+  <td style="white-space:nowrap">${up?`<button class="btn acc" data-paid="${ALL.indexOf(i)}">Mark paid</button> <button class="btn" data-chg="${ALL.indexOf(i)}">Change</button> <button class="btn" data-fu="${ALL.indexOf(i)}">Follow up</button> <button class="btn" data-cxl="${ALL.indexOf(i)}" title="Cancel this unpaid invoice">Cancel</button>`:""}${i.payer_link&&/^https:\/\//.test(i.payer_link)?` <a class="btn" target="_blank" rel="noopener" href="${esc(i.payer_link)}">PayPal</a>`:""}</td></tr>`}).join("")}</tbody></table>`:'<div class="empty">No invoices here.</div>'}</div>`;
 }
 async function followUp(i){
   if(!i.customer_email)return alert("This invoice has no customer email to attach a lead to.");
@@ -46,7 +58,16 @@ async function followUp(i){
   await sb.from("active_lead_events").insert({lead_id:ins.id,kind:"created",body:"Payment follow-up for invoice "+(i.invoice_number||""),rep:U.ME,source:"manual"});
   toast("Payment follow-ups scheduled");location.href="pipeline.html#lead="+ins.id;
 }
-main.addEventListener("click",e=>{const b=e.target.closest("[data-fu]");if(b)followUp(ALL[+b.dataset.fu]);});
+main.addEventListener("click",e=>{const t=e.target.closest("button");if(!t)return;const d=t.dataset;
+  if(d.fu)return followUp(ALL[+d.fu]);
+  if(d.paid){const i=ALL[+d.paid];return INVACT.markPaid(i.invoice_number,i.invoice_id,i.amount);}
+  if(d.chg){const i=ALL[+d.chg];return INVACT.change(i.invoice_number,i.invoice_id);}
+  if(d.cxl){const i=ALL[+d.cxl];return INVACT.cancel(i.invoice_number,i.status);}
+  if(d.dsend)return INVACT.send(DRAFTS[+d.dsend].number);
+  if(d.dchg){const x=DRAFTS[+d.dchg];return INVACT.change(x.number,x.id);}
+  if(d.ddel)return INVACT.cancel(DRAFTS[+d.ddel].number,"DRAFT");});
+async function reload(){const {data,error}=await sb.rpc("crm_invoices",{lim:2000});if(!error)ALL=data||[];render();}
+window.addEventListener("crm-refresh",()=>setTimeout(reload,1500));
 ["st","rep"].forEach(id=>document.getElementById(id).onchange=render);document.getElementById("q").oninput=render;
 (async()=>{U=await CRM.start(main);if(!U)return;
   const {data,error}=await sb.rpc("crm_invoices",{lim:2000});if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}

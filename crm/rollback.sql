@@ -12,6 +12,8 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+drop trigger if exists crm_holds_stock_watch on public.listings;
+drop function if exists public.crm_holds_stock_watch();
 drop table if exists public.inventory_holds;
 drop function if exists public.crm_orders(int);
 drop function if exists public.crm_pick_mark(text, text, boolean);
