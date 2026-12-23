@@ -24,6 +24,9 @@ drop function if exists public.crm_customer_dupes(bigint, text);
 drop function if exists public.crm_customer_merge(bigint, bigint, text, text);
 drop function if exists public.crm_customer_unmerge(bigint);
 drop function if exists public.crm_customer_history(bigint);
+drop function if exists public.crm_duplicate_pairs(int);
+drop function if exists public.crm_mark_not_duplicates(bigint, bigint);
+drop table if exists public.crm_not_duplicates;
 -- keep crm_customer_log (it records what was renamed/merged) and the customers.merged_into / merged_at columns
 -- Dec 23 (afternoon): all reps see all customers/invoices, locked customers stay with their rep, Meir's cart override
 -- full-database list back to managers + orders@ + ari.inventory + owner

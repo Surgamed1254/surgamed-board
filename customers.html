@@ -11,10 +11,11 @@
   <select id="f"><option value="all">All customers</option><option value="due">Follow-up due</option><option value="quiet">No purchase in 90+ days</option><option value="vip">VIP</option><option value="never">Never bought</option></select>
   <select id="sort"><option value="last_purchase_at">Recent buyers first</option><option value="lifetime_spend">Top spenders first</option><option value="follow_up_date">Follow-up date</option><option value="name">Name A–Z</option></select>
   <span class="mut" id="sum"></span>
+  <button class="btn" id="dupBtn" style="margin-left:auto" title="Customers that look like the same person — merge them in one tap">🔗 Find duplicates</button>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
 <script src="crm-common.js?v=20261223h"></script>
-<script src="custmerge.js?v=20261223m"></script>
+<script src="custmerge.js?v=20261223r"></script>
 <script src="arrivals.js?v=20261223o"></script>
 <script src="assistant.js?v=20261222c"></script>
 <script>
@@ -93,7 +94,7 @@ async function open(id){
 main.addEventListener("click",e=>{const r=e.target.closest("tr[data-id]");if(r)open(r.dataset.id);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),300);};
 document.getElementById("f").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);
-(async()=>{U=await CRM.start(main);if(!U)return;await load(true);const m=location.hash.match(/^#c=(\d+)$/);if(m)open(m[1]);window.addEventListener("hashchange",()=>{const h=location.hash.match(/^#c=(\d+)$/);if(h)open(h[1]);});})();
+(async()=>{U=await CRM.start(main);if(!U)return;await load(true);const m=location.hash.match(/^#c=(\d+)$/);if(m)open(m[1]);document.getElementById("dupBtn").onclick=()=>CUSTMERGE.duplicates(()=>load(true));window.addEventListener("hashchange",()=>{const h=location.hash.match(/^#c=(\d+)$/);if(h)open(h[1]);});})();
 }
 </script><script>window.__SMFEAT="customers"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>
 </body></html>
