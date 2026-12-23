@@ -100,5 +100,5 @@ document.getElementById("tShip").onclick=()=>{TAB="ship";document.getElementById
 document.getElementById("q").oninput=render;document.getElementById("src").onchange=render;document.getElementById("days").onchange=load;
 (async()=>{U=await CRM.start(main);if(!U)return;const {data:all}=await sb.rpc("crm_can_see_all");U.all=!!all;if(!U.all)document.getElementById("src").style.display="none";await load();setInterval(load,180000);})();
 }
-</script><script>window.__SMFEAT="orders"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=1"></script>
+</script><script>window.__SMFEAT="orders"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>
 </body></html>
