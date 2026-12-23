@@ -41,7 +41,7 @@ window.FILT = (function () {
     if (MF[src]) return MF[src];
     const { data, error } = await sb.rpc("crm_inventory_mfgs", { p_src: src });
     if (error) throw new Error(error.message);
-    return (MF[src] = data || []);
+    return (MF[src] = (data || []).slice().sort((a, b) => (a.none - b.none) || a.label.localeCompare(b.label, "en", { sensitivity: "base" })));
   }
 
   function open(btn, src) {
@@ -52,7 +52,7 @@ window.FILT = (function () {
     p.style.cssText = "position:absolute;z-index:60;background:#fff;border:1px solid var(--line,#e2e8f0);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.18);padding:14px;width:min(420px,calc(100vw - 20px))";
     const r = btn.getBoundingClientRect(); p.style.top = (window.scrollY + r.bottom + 6) + "px"; p.style.left = Math.max(10, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - 440)) + "px";
     p.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Filters</b><span class="mut" style="font-size:12px">${esc(src)} · in stock</span></div>
-      <div style="font-weight:700;font-size:12px;margin:6px 0 4px">Manufacturer</div>
+      <div style="font-weight:700;font-size:12px;margin:6px 0 4px">Manufacturer <span class="mut" style="font-weight:400">(A–Z · listings in stock · units)</span></div>
       <input id="fMq" type="search" placeholder="Find a manufacturer…" style="width:100%">
       <div id="fMsel" style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0"></div>
       <div id="fMl" style="max-height:220px;overflow:auto;border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:4px 8px"><div class="mut">Loading…</div></div>
@@ -70,8 +70,8 @@ window.FILT = (function () {
     function chips() { $("fMsel").innerHTML = [...sel.values()].map((m) => `<span class="pill" style="cursor:pointer" data-un="${esc(m.label.toUpperCase())}" title="Remove">${esc(m.label)} ✕</span>`).join(""); }
     function draw() {
       const t = $("fMq").value.trim().toUpperCase();
-      const L = LIST.filter((m) => !t || m.label.toUpperCase().includes(t)).slice(0, 300);
-      $("fMl").innerHTML = L.length ? L.map((m) => `<label style="display:flex;gap:6px;align-items:center;padding:3px 0;font-size:13px"><input type="checkbox" data-m="${esc(m.label.toUpperCase())}" ${sel.has(m.label.toUpperCase()) ? "checked" : ""}> <span style="flex:1">${esc(m.label)}</span><span class="mut">${m.n.toLocaleString()}</span></label>`).join("") + (LIST.length > 300 && !t ? '<div class="mut" style="font-size:12px;padding:4px 0">Type to find more…</div>' : "") : '<div class="mut">No manufacturer matches.</div>';
+      const L = LIST.filter((m) => !t || m.label.toUpperCase().includes(t));
+      $("fMl").innerHTML = L.length ? L.map((m) => `<label style="display:flex;gap:6px;align-items:center;padding:3px 0;font-size:13px"><input type="checkbox" data-m="${esc(m.label.toUpperCase())}" ${sel.has(m.label.toUpperCase()) ? "checked" : ""}> <span style="flex:1">${esc(m.label)}</span><span class="mut" style="font-size:12px;white-space:nowrap" title="${m.n.toLocaleString()} listings in stock, ${Number(m.units || 0).toLocaleString()} units in total">${m.n.toLocaleString()} listing${m.n === 1 ? "" : "s"} · ${Number(m.units || 0).toLocaleString()} units</span></label>`).join("")  : '<div class="mut">No manufacturer matches.</div>';
     }
     chips();
     mfgList(src).then((l) => { LIST = l; draw(); }).catch((e) => ($("fMl").innerHTML = `<div class="mut">${esc(e.message)}</div>`));
