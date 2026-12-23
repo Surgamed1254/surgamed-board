@@ -114,4 +114,5 @@ start();
 function smSendWinback(){ var r=cur; if(!r||!window.SMCRM)return; var bits=[]; if(r.segment)bits.push(r.segment); if(r.days_quiet!=null)bits.push(r.days_quiet+" days quiet"); if(r.spend)bits.push("$"+Math.round(r.spend).toLocaleString()+" lifetime"); if(r.orders_count)bits.push(r.orders_count+" orders");
  var items=Array.isArray(r.usual_items)?r.usual_items.slice(0,3).map(function(x){return typeof x==="string"?x:(x.model||x.description||x.name||"");}).filter(Boolean).join(", "):"";
  SMCRM.send({source:"winback",source_ref:String(r.id||""),customer_id:r.id||null,name:r.name||"",company:r.company||"",email:r.email||"",phone:r.phone||"",item_interest:items,notes:"Win-Back: "+bits.join(", ")}); }
-</script><script>window.__SMFEAT="winback"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body></html>
+</script><script>window.__SMFEAT="winback"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=1"></script>
+</body></html>
