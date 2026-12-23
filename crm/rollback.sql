@@ -12,6 +12,29 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+-- Dec 23 (afternoon): all reps see all customers/invoices, locked customers stay with their rep, Meir's cart override
+select cron.unschedule('crm-refresh-locks');
+drop trigger if exists crm_customer_holds_refresh on public.customer_holds;
+drop trigger if exists crm_customer_holds_assign on public.customer_holds;
+drop function if exists public.crm_customer_holds_refresh();
+drop function if exists public.crm_customer_holds_assign();
+drop function if exists public.crm_apply_lock_assignment(text, text);
+drop function if exists public.crm_admin_carts();
+drop function if exists public.crm_admin_clear_cart(text, text);
+-- assigned reps back to how they were before locks were applied
+update public.customers c set assigned_rep = b.assigned_rep, assigned_rep_id = b.assigned_rep_id
+  from public.crm_backup_assigned_20261223 b where b.id = c.id and (c.assigned_rep_id is distinct from b.assigned_rep_id or c.assigned_rep is distinct from b.assigned_rep);
+-- customers: back to managers + the rep's own customers
+drop policy if exists customers_read on public.customers;
+create policy customers_read on public.customers for select to authenticated using ((deleted_at is null) and (is_manager() or rep_has_customer(id)));
+-- crm_invoices / crm_invoice_shipments / crm_orders / crm_customer_comms / crm_hold_set: re-create from the versions in
+--   supabase migrations before 2026-12-23 15:30 (list_migrations shows them; their SQL is kept in supabase_migrations.schema_migrations)
+drop function if exists public.crm_lock_ok(text);
+drop function if exists public.crm_email_lock_owner(text);
+drop function if exists public.crm_customer_lock_owner(bigint);
+drop function if exists public.crm_refresh_locks();
+drop table if exists public.crm_lock_customer;
+drop table if exists public.crm_lock_email;
 -- Dec 23: customer order sheet -> cart
 drop function if exists public.crm_sheet_match(text[],text[],text[]);
 -- Dec 23: carts saved on the server (synced across computer / phone / app). Rolling back cart.js returns carts to per-browser storage.

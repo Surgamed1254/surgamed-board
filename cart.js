@@ -31,24 +31,29 @@ window.CART = (function () {
       for (const c of S.carts) { const j = JSON.stringify(c); if (!SYNC[c.id] || SYNC[c.id].j !== j) { rows.push({ id: c.id, data: c, deleted: false }); sentJ[c.id] = j; } }
       for (const id of Object.keys(SYNC)) if (!SYNC[id].del && !S.carts.some(c => c.id === id)) { rows.push({ id, data: {}, deleted: true }); sentJ[id] = null; }
       if (!rows.length) return;
-      const { data, error } = await sb.from("crm_carts").upsert(rows).select("id,updated_at,deleted");
+      const { data, error } = await sb.from("crm_carts").upsert(rows).select("id,updated_at,deleted,cleared_by");
       if (error) { console.warn("cart sync", error.message); setTimeout(schedulePush, 5000); return; }
-      for (const d of data || []) SYNC[d.id] = { j: d.deleted ? null : sentJ[d.id], at: d.updated_at, del: !!d.deleted };
+      let gone = 0;
+      for (const d of data || []) {
+        SYNC[d.id] = { j: d.deleted ? null : sentJ[d.id], at: d.updated_at, del: !!d.deleted };
+        if (d.deleted && d.cleared_by && S.carts.some(c => c.id === d.id)) { S.carts = S.carts.filter(c => c.id !== d.id); gone++; } // cleared by Meir
+      }
       saveSync();
+      if (gone) { if (!C()) S.active = S.carts.length ? S.carts[0].id : null; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_e) { } badge(); if (document.getElementById("cartOv")) draw(); toast(gone === 1 ? "A cart was cleared by Meir — its holds were released" : gone + " carts were cleared by Meir"); }
     } finally { pushing = false; }
   }
   async function pull() {
     if (!ready || !me() || pulling || busy) return; pulling = true;
     try {
       const since = new Date(Date.now() - 45 * 864e5).toISOString();
-      const { data, error } = await sb.from("crm_carts").select("id,data,deleted,updated_at").gte("updated_at", since).order("updated_at");
+      const { data, error } = await sb.from("crm_carts").select("id,data,deleted,updated_at,cleared_by").gte("updated_at", since).order("updated_at");
       if (error) return;
       let changed = false;
       for (const r of data || []) {
         const sy = SYNC[r.id]; if (sy && sy.at >= r.updated_at) continue;
         const loc = S.carts.find(c => c.id === r.id);
-        if (loc && sy && sy.j !== null && JSON.stringify(loc) !== sy.j) continue; // edited here and not sent yet: this device's change goes up next
-        if (r.deleted) { if (loc) { S.carts = S.carts.filter(c => c !== loc); changed = true; } SYNC[r.id] = { j: null, at: r.updated_at, del: true }; continue; }
+        if (!(r.deleted && r.cleared_by) && loc && sy && sy.j !== null && JSON.stringify(loc) !== sy.j) continue; // edited here and not sent yet: this device's change goes up next (a cart Meir cleared is removed regardless)
+        if (r.deleted) { if (loc) { S.carts = S.carts.filter(c => c !== loc); changed = true; if (r.cleared_by) toast("A cart was cleared by Meir — its holds were released"); } SYNC[r.id] = { j: null, at: r.updated_at, del: true }; continue; }
         const j = JSON.stringify(r.data);
         if (!loc) { S.carts.push(r.data); changed = true; }
         else if (JSON.stringify(loc) !== j) { S.carts[S.carts.indexOf(loc)] = r.data; changed = true; }
@@ -198,6 +203,40 @@ window.CART = (function () {
     ov.onclick = e => { if (e.target === ov) ov.remove(); };
     draw(); renewAll().then(diff => { if (diff) draw(); }); if (C()) { const cc = C(); priceCtx(cc).then(() => paintPh(cc)); }
   }
+  // ---------- override for Meir: every rep's carts, clear any of them (holds freed; the cart disappears from that rep's devices) ----------
+  const ADMIN = "mweinreb@surgamed.com";
+  async function adminCarts() {
+    if (me() !== ADMIN) return;
+    const old = document.getElementById("admCarts"); if (old) old.remove();
+    const p = document.createElement("div"); p.id = "admCarts"; p.className = "ov"; p.style.zIndex = 90;
+    p.innerHTML = `<div class="drw" style="max-width:760px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">All reps' carts</h3><button class="btn" data-ax>Close</button></div>
+      <p class="mut" style="margin:6px 0 10px">Clearing a cart frees all its holds right away, so the items show as available again, and takes the cart off that rep's computer, phone and app. They can't put those holds back from a copy that's still open; they'd start a new cart.</p><div id="admL"><div class="mut">Loading…</div></div></div>`;
+    document.body.appendChild(p);
+    p.onclick = e => { if (e.target === p || e.target.closest("[data-ax]")) p.remove(); };
+    const load = async () => {
+      const { data, error } = await sb.rpc("crm_admin_carts");
+      const L = p.querySelector("#admL");
+      if (error || !data) { L.innerHTML = `<div class="mut">${esc(error ? error.message : "Not allowed.")}</div>`; return; }
+      if (!data.length) { L.innerHTML = '<div class="empty">No open carts or holds.</div>'; return; }
+      const reps = [...new Set(data.map(c => c.rep_email))];
+      L.innerHTML = reps.map(re => { const cs = data.filter(c => c.rep_email === re); return `<div style="border:1px solid var(--line,#e2e8f0);border-radius:10px;padding:8px 10px;margin-bottom:10px">
+        <div class="row" style="justify-content:space-between"><b>${esc(cs[0].rep)}</b>${cs.length > 1 ? `<button class="btn" style="color:#b91c1c" data-clrall="${esc(re)}">Clear all ${cs.length} carts</button>` : ""}</div>
+        ${cs.map(c => `<div class="row" style="justify-content:space-between;border-top:1px solid var(--line,#e2e8f0);padding-top:6px;margin-top:6px"><div><b>${esc(c.customer || "(no customer yet)")}</b><div class="mut" style="font-size:12px">${c.items} item${c.items === 1 ? "" : "s"} in cart · ${c.held_units} unit${c.held_units == 1 ? "" : "s"} on hold${c.at ? " · last change " + esc(new Date(c.at).toLocaleString()) : ""}${c.synced ? "" : " · cart only on that rep's device"}</div></div>
+          <button class="btn" style="color:#b91c1c" data-clr="${esc(c.id)}" data-rep="${esc(re)}" data-label="${esc(c.customer || "this cart")}">Clear</button></div>`).join("")}</div>`; }).join("");
+      L.querySelectorAll("[data-clr]").forEach(b => b.onclick = async () => {
+        if (!confirm(`Clear ${b.dataset.label} for this rep? Its holds are freed and the cart is removed from their devices.`)) return;
+        b.disabled = true; const { data: r } = await sb.rpc("crm_admin_clear_cart", { p_cart_id: b.dataset.clr, p_rep_email: b.dataset.rep });
+        toast(r && r.ok ? `Cleared — ${r.holds_released} hold${r.holds_released === 1 ? "" : "s"} freed` : (r && r.error) || "Could not clear"); window.dispatchEvent(new Event("holds-changed")); load();
+      });
+      L.querySelectorAll("[data-clrall]").forEach(b => b.onclick = async () => {
+        const cs = data.filter(c => c.rep_email === b.dataset.clrall);
+        if (!confirm(`Clear all ${cs.length} of ${cs[0].rep}'s carts? Every hold in them is freed.`)) return;
+        b.disabled = true; let n = 0; for (const c of cs) { const { data: r } = await sb.rpc("crm_admin_clear_cart", { p_cart_id: c.id, p_rep_email: c.rep_email }); if (r && r.ok) n += r.holds_released; }
+        toast(`Cleared ${cs.length} carts — ${n} holds freed`); window.dispatchEvent(new Event("holds-changed")); load();
+      });
+    };
+    load();
+  }
   const lineUom = i => i.uom || (i.uomPick ? i.uomPick + (i.uomPick !== "EA" && Number(i.uomCount) > 0 ? "/" + Number(i.uomCount) : "") : "");
 
   function draw() {
@@ -209,7 +248,7 @@ window.CART = (function () {
   }
   function _draw(d) {
     const c = C();
-    const tabs = `<div class="tabs">${S.carts.map((x, n) => `<button class="tab${x.id === S.active ? " on" : ""}" data-tab="${x.id}">${esc(label(x, n))} · ${x.items.length}</button>`).join("")}<button class="tab" data-tab="new">+ New cart</button></div>`;
+    const tabs = `<div class="tabs">${S.carts.map((x, n) => `<button class="tab${x.id === S.active ? " on" : ""}" data-tab="${x.id}">${esc(label(x, n))} · ${x.items.length}</button>`).join("")}<button class="tab" data-tab="new">+ New cart</button>${me() === ADMIN ? `<button class="tab" data-tab="admin" style="border-color:#b91c1c;color:#b91c1c" title="See and clear any rep's cart">All reps' carts</button>` : ""}</div>`;
     let body = "";
     if (!c) body = `<div class="empty">No carts yet. Use “Add to cart” on SurgaMed or ShortDated items, or start a cart for a customer with “+ New cart”.</div>`;
     else {
@@ -244,7 +283,7 @@ window.CART = (function () {
   function wire(d, c) {
     const $ = s => d.querySelector(s);
     $("#cx").onclick = () => document.getElementById("cartOv")?.remove();
-    d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { if (b.dataset.tab === "new") { const n = newCart(); S.carts.push(n); S.active = n.id; } else S.active = b.dataset.tab; save(); draw(); if (C()) { const cc = C(); priceCtx(cc).then(() => paintPh(cc)); } });
+    d.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => { if (b.dataset.tab === "admin") return adminCarts(); if (b.dataset.tab === "new") { const n = newCart(); S.carts.push(n); S.active = n.id; } else S.active = b.dataset.tab; save(); draw(); if (C()) { const cc = C(); priceCtx(cc).then(() => paintPh(cc)); } });
     d.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Link copied"); } catch (_e) { toast("Select the link and copy it"); } });
     if (!c) return;
     $("#delCart").onclick = async () => { const draft = c.last && c.last.status === "DRAFT" && c.last.invoice_id; if (!draft) await sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_release: true }); S.carts = S.carts.filter(x => x.id !== c.id); S.active = S.carts[0]?.id || null; save(); changed(); draw(); if (draft) toast("The draft invoice keeps its items on hold until it is sent or deleted (or 3 days)."); };
