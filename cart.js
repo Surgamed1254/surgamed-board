@@ -1,5 +1,7 @@
-/* SurgaMed board — Inventory carts -> PayPal invoices (Dec 17, 2026). One cart per customer; carts are kept in this
-   browser until each invoice is created. Server side: the cart-invoice function (crm/cart-invoice.ts). */
+/* SurgaMed board — Inventory carts -> PayPal invoices (Dec 17, 2026). One cart per customer. Server side: the cart-invoice function (crm/cart-invoice.ts).
+   Dec 23: carts are saved on the server (table crm_carts, one row per cart, the signed-in rep's own) so the computer, phone and installed app
+   show the same carts; holds were already server-side (inventory_holds). Each change goes up within ~1s; other devices pick it up within ~15s
+   or as soon as the page/app is opened or brought back to the front. Last change wins if two devices edit the same cart at once. */
 window.CART = (function () {
   const { sb, esc, money, toast } = CRM;
   const KEY = "smcarts.v2";
@@ -15,7 +17,64 @@ window.CART = (function () {
   } catch (_e) { }
   const C = () => S.carts.find(c => c.id === S.active) || null;
   const label = (c, n) => c.form.name || c.form.email || "New cart " + (n + 1);
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_e) { } badge(); };
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_e) { } badge(); schedulePush(); };
+  // ---------- server sync (crm_carts) ----------
+  const me = () => String(CRM.ME || "").toLowerCase();
+  let SYNC = {}, pushT = null, pulling = false, pushing = false, ready = false;
+  const SKEY = () => "smcarts.sync." + me();
+  const saveSync = () => { try { localStorage.setItem(SKEY(), JSON.stringify(SYNC)); } catch (_e) { } };
+  function schedulePush() { if (!ready) return; clearTimeout(pushT); pushT = setTimeout(push, 700); }
+  async function push() {
+    if (!ready || !me()) return; if (pushing) return schedulePush(); pushing = true;
+    try {
+      const rows = [], sentJ = {};
+      for (const c of S.carts) { const j = JSON.stringify(c); if (!SYNC[c.id] || SYNC[c.id].j !== j) { rows.push({ id: c.id, data: c, deleted: false }); sentJ[c.id] = j; } }
+      for (const id of Object.keys(SYNC)) if (!SYNC[id].del && !S.carts.some(c => c.id === id)) { rows.push({ id, data: {}, deleted: true }); sentJ[id] = null; }
+      if (!rows.length) return;
+      const { data, error } = await sb.from("crm_carts").upsert(rows).select("id,updated_at,deleted");
+      if (error) { console.warn("cart sync", error.message); setTimeout(schedulePush, 5000); return; }
+      for (const d of data || []) SYNC[d.id] = { j: d.deleted ? null : sentJ[d.id], at: d.updated_at, del: !!d.deleted };
+      saveSync();
+    } finally { pushing = false; }
+  }
+  async function pull() {
+    if (!ready || !me() || pulling || busy) return; pulling = true;
+    try {
+      const since = new Date(Date.now() - 45 * 864e5).toISOString();
+      const { data, error } = await sb.from("crm_carts").select("id,data,deleted,updated_at").gte("updated_at", since).order("updated_at");
+      if (error) return;
+      let changed = false;
+      for (const r of data || []) {
+        const sy = SYNC[r.id]; if (sy && sy.at >= r.updated_at) continue;
+        const loc = S.carts.find(c => c.id === r.id);
+        if (loc && sy && sy.j !== null && JSON.stringify(loc) !== sy.j) continue; // edited here and not sent yet: this device's change goes up next
+        if (r.deleted) { if (loc) { S.carts = S.carts.filter(c => c !== loc); changed = true; } SYNC[r.id] = { j: null, at: r.updated_at, del: true }; continue; }
+        const j = JSON.stringify(r.data);
+        if (!loc) { S.carts.push(r.data); changed = true; }
+        else if (JSON.stringify(loc) !== j) { S.carts[S.carts.indexOf(loc)] = r.data; changed = true; }
+        SYNC[r.id] = { j, at: r.updated_at, del: false };
+      }
+      saveSync();
+      if (changed) {
+        if (!C() && S.carts.length) S.active = S.carts[0].id;
+        try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (_e) { }
+        badge(); if (document.getElementById("cartOv")) draw(); changed && window.dispatchEvent(new Event("holds-changed"));
+      }
+    } finally { pulling = false; }
+    push(); // carts made here that the server doesn't have yet
+  }
+  (function startSync() {
+    if (!me()) return setTimeout(startSync, 400); // wait for sign-in
+    if (S.owner && S.owner !== me()) { S = { carts: [], active: null }; } // shared computer, different person signed in: their carts come from the server
+    S.owner = me();
+    try { SYNC = JSON.parse(localStorage.getItem(SKEY()) || "{}") || {}; } catch (_e) { SYNC = {}; }
+    ready = true; pull();
+    setInterval(() => { if (document.visibilityState === "visible") pull(); }, 15000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") pull(); });
+    window.addEventListener("focus", pull);
+    window.addEventListener("online", pull);
+    window.addEventListener("storage", e => { if (e.key === KEY) { try { S = JSON.parse(e.newValue || "null") || S; } catch (_e) { } badge(); if (document.getElementById("cartOv")) draw(); } }); // other tabs on this device
+  })();
   const sub = c => c.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
   const total = c => Math.max(0, sub(c) + (Number(c.form.shipping) || 0) - (Number(c.form.discount) || 0));
   // holds: every cart line holds its quantity in inventory under this rep's name (inventory_holds)
@@ -70,16 +129,38 @@ window.CART = (function () {
     btn.textContent = !n ? "🛒 Carts" : "🛒 " + (n > 1 ? n + " carts · " : "") + (c ? label(c, S.carts.indexOf(c)) + " · " + c.items.length + " item" + (c.items.length === 1 ? "" : "s") : "");
   }
 
-  async function addTo(cart, r) {
+  // ask how many to add (always, even when only 1 is in stock); resolves to a number or null (cancelled)
+  function askQty(cart, r) {
+    return new Promise(res => {
+      const ex = cart && cart.items.find(i => i.listing_id === String(r.id));
+      const stock = Number(r.qty) || 0, othersHold = Math.max(0, (Number(r.held) || 0) - (ex ? ex.qty : 0));
+      const max = Math.max(0, stock - othersHold - (ex ? ex.qty : 0));
+      const p = document.createElement("div"); p.className = "pick";
+      p.innerHTML = `<div style="min-width:280px"><b>How many ${esc(r.ref || r.name || "of this item")}?</b>
+        <div class="mut" style="margin:4px 0 8px">${esc(r.name || "")}${r.uom ? " · " + esc(r.uom) : ""}<br>${stock} in stock${othersHold ? ` · ${othersHold} on hold for others` : ""}${ex ? ` · ${ex.qty} already in this cart` : ""}</div>
+        ${max > 0 ? `<input id="cqN" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1 to ${max}" style="width:100%;font-size:16px;padding:8px">
+        <div id="cqE" class="mut" style="color:#b91c1c;min-height:18px;font-size:12px"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-q="cancel">Cancel</button><button class="btn" data-q="all" title="Add every available unit of this listing">Add all ${max}</button><button class="btn pri" data-q="ok">Add to cart</button></div>`
+        : `<div style="margin:6px 0 10px">None left to add${ex ? " — all of it is already in this cart" : othersHold ? " — the rest is on hold for others" : ""}.</div><div style="text-align:right"><button class="btn" data-q="cancel">OK</button></div>`}</div>`;
+      document.body.appendChild(p);
+      const inp = p.querySelector("#cqN"); if (inp) setTimeout(() => inp.focus(), 30);
+      const done = v => { p.remove(); res(v); };
+      const ok = () => { const n = Number(inp.value); if (!inp.value || !Number.isInteger(n) || n < 1) return (p.querySelector("#cqE").textContent = "Enter how many to add."); if (n > max) return (p.querySelector("#cqE").textContent = "Only " + max + " available to add."); done(n); };
+      p.onclick = e => { const b = e.target.closest("[data-q]"); if (b) return b.dataset.q === "ok" ? ok() : b.dataset.q === "all" ? done(max) : done(null); if (e.target === p) done(null); };
+      if (inp) inp.onkeydown = e => { if (e.key === "Enter") ok(); if (e.key === "Escape") done(null); };
+    });
+  }
+  async function addTo(cart, r, n) {
     const ex = cart.items.find(i => i.listing_id === String(r.id));
+    if (n == null) { n = await askQty(cart, r); if (n == null) return; }
     const probe = ex || { listing_id: String(r.id), ref: r.ref, name: r.name };
-    const want = ex ? Math.min(ex.qty + 1, ex.avail) : 1;
+    const want = ex ? Math.min(ex.qty + n, ex.avail) : Math.min(n, Number(r.qty) || n);
     if (!S.carts.includes(cart)) S.carts.push(cart);
     const h = await hold(cart, probe, want);
     if (!h.ok) { if (!cart.items.length && !cart.form.email && !cart.last) S.carts = S.carts.filter(x => x !== cart); save(); return toast(h.msg); }
     changed();
     if (ex) { ex.qty = want; toast("On hold in " + label(cart, S.carts.indexOf(cart)) + " — quantity " + ex.qty); }
-    else { cart.items.push({ listing_id: String(r.id), account: r.account, name: r.name || "", mfg: r.mfg || "", ref: r.ref || "", exp: r.exp || "", uom: r.uom || "", uomPick: "", uomCount: "", avail: Number(r.qty) || 1, qty: 1, price: r.price != null ? Number(r.price) : "" }); toast("Added and put on hold for " + label(cart, S.carts.indexOf(cart))); }
+    else { cart.items.push({ listing_id: String(r.id), account: r.account, name: r.name || "", mfg: r.mfg || "", ref: r.ref || "", exp: r.exp || "", uom: r.uom || "", uomPick: "", uomCount: "", avail: Number(r.qty) || 1, qty: want, price: r.price != null ? Number(r.price) : "" }); toast("Added " + want + " and put on hold for " + label(cart, S.carts.indexOf(cart))); }
     cart.last = null; S.active = cart.id; save(); draw(); priceCtx(cart).then(() => paintPh(cart));
   }
   function add(r) {

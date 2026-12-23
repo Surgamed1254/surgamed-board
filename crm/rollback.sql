@@ -12,6 +12,10 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+-- Dec 23: carts saved on the server (synced across computer / phone / app). Rolling back cart.js returns carts to per-browser storage.
+drop trigger if exists crm_carts_touch on public.crm_carts;
+drop function if exists public.crm_carts_touch();
+drop table if exists public.crm_carts;
 -- Dec 23: Inventory Filters (manufacturer list)
 drop function if exists public.crm_inventory_mfgs(text);
 -- Dec 23: Excel inventory lists for customers (send log). The board-actions function's send_list action is removed by redeploying its v1.
