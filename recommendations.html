@@ -177,5 +177,5 @@ start();
 /* Send to pipeline (2026-11-10) */
 function smSendRecs(){ if(!cur||!window.SMCRM)return; var top=(curRecs||[]).slice(0,3).map(function(r){return [r.mfg,r.model].filter(Boolean).join(" ");}).filter(Boolean);
  SMCRM.send({source:"ai_recs",source_ref:cur.email||"",name:cur.customer_name||"",email:cur.email||"",item_interest:top.join(", "),notes:(curRecs||[]).length?("AI Recs: "+curRecs.length+" recommended items"):""}); }
-</script><script>window.__SMFEAT="ai_recommendations"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=1"></script>
+</script><script>window.__SMFEAT="ai_recommendations"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>
 </body></html>
