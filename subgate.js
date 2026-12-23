@@ -1,0 +1,172 @@
+/* subgate.js v1 (12/23/26, Meir): second sign-in for shared Microsoft logins on the SurgaMed board.
+   When the signed-in Microsoft account (orders@surgamed.com) has board users set up, the page stays covered until one of
+   them signs in with their own user name + password. "Keep me signed in on this device" remembers it; Log out forgets it.
+   Meir (mweinreb@) gets a "Board users" button to add users, reset passwords, turn users off and sign them out everywhere.
+   Server side: Supabase functions board_sub_status / _login / _check / _logout / _change_password / _admin. */
+(function(){
+  if(window.__SG_SUBGATE) return; window.__SG_SUBGATE=1;
+  var SB_URL="https://ecjemcrpbzeocoiwslcu.supabase.co";
+  var SB_KEY="sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
+  var OWNER="mweinreb@surgamed.com";
+  var TK="sg_sub_token", NM="sg_sub_name";
+  function esc(x){return String(x==null?"":x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+  function sess(){
+    try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i);
+      if(/^sb-.*-auth-token$/.test(k)){ var v=JSON.parse(localStorage.getItem(k)||"null"); if(v&&v.currentSession) v=v.currentSession;
+        if(v&&v.access_token&&v.user) return {key:k,token:v.access_token,email:String(v.user.email||"").toLowerCase()}; } } }catch(e){}
+    return null;
+  }
+  function subTok(){ try{ return localStorage.getItem(TK)||sessionStorage.getItem(TK)||""; }catch(e){ return ""; } }
+  function clearSub(){ try{ localStorage.removeItem(TK); localStorage.removeItem(NM); sessionStorage.removeItem(TK); sessionStorage.removeItem(NM); }catch(e){} }
+  function rpc(fn,args){
+    var s=sess(); if(!s) return Promise.reject(new Error("no session"));
+    return fetch(SB_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:{apikey:SB_KEY,Authorization:"Bearer "+s.token,"content-type":"application/json"},body:JSON.stringify(args||{})})
+      .then(function(r){ if(!r.ok){ var e=new Error("HTTP "+r.status); e.status=r.status; throw e; } return r.json(); });
+  }
+  var cover=null;
+  function showCover(html){
+    if(!cover){ cover=document.createElement("div"); cover.id="sgSubCover";
+      cover.style.cssText="position:fixed;inset:0;z-index:2147483000;background:#eef2f6;display:flex;align-items:center;justify-content:center;padding:20px;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif";
+      (document.body||document.documentElement).appendChild(cover); }
+    cover.innerHTML='<div style="background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(20,32,44,.2);padding:26px 26px 20px;max-width:360px;width:100%;color:#16324f">'+html+'</div>';
+  }
+  function hideCover(){ if(cover){ cover.remove(); cover=null; } }
+  var IN='width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #cdd6df;border-radius:8px;font-size:15px;margin:4px 0 12px';
+  var BT='width:100%;padding:11px;border:none;border-radius:8px;background:#0b66c3;color:#fff;font-size:15px;font-weight:600;cursor:pointer';
+  var LK='background:none;border:none;color:#5a6b7b;font-size:12.5px;cursor:pointer;text-decoration:underline;padding:4px';
+  function msSignOut(){ var s=sess(); clearSub(); try{ if(s) localStorage.removeItem(s.key); }catch(e){} location.reload(); }
+
+  function loginForm(users,err){
+    var opts=users.map(function(u){return '<option value="'+esc(u.username)+'">'+esc(u.name)+'</option>';}).join("");
+    showCover('<h3 style="margin:0 0 4px;font-size:18px">Who is using the board?</h3>'+
+      '<div style="color:#5a6b7b;font-size:13px;margin-bottom:14px">This is the shared orders@ login. Sign in with your own user to continue.</div>'+
+      '<label style="font-size:12.5px;font-weight:600">User</label><select id="sgU" style="'+IN+'">'+opts+'</select>'+
+      '<label style="font-size:12.5px;font-weight:600">Password</label><input id="sgP" type="password" autocomplete="current-password" style="'+IN+'">'+
+      '<label style="display:flex;align-items:center;gap:7px;font-size:13px;margin:0 0 14px"><input id="sgR" type="checkbox" checked> Keep me signed in on this device</label>'+
+      '<div id="sgE" style="color:#c0392b;font-size:13px;min-height:18px;margin-bottom:6px">'+esc(err||"")+'</div>'+
+      '<button id="sgGo" style="'+BT+'">Sign in</button>'+
+      '<div style="text-align:center;margin-top:10px"><button id="sgOut" style="'+LK+'">Sign out of orders@</button></div>');
+    var go=function(){
+      var u=document.getElementById("sgU").value, p=document.getElementById("sgP").value, r=document.getElementById("sgR").checked;
+      if(!p){ document.getElementById("sgE").textContent="Enter your password."; return; }
+      document.getElementById("sgGo").disabled=true;
+      rpc("board_sub_login",{p_username:u,p_password:p,p_remember:r}).then(function(d){
+        if(!d||!d.ok){ loginForm(users,(d&&d.error)||"Could not sign in."); try{document.getElementById("sgU").value=u;}catch(e){} return; }
+        clearSub(); try{ (r?localStorage:sessionStorage).setItem(TK,d.token); (r?localStorage:sessionStorage).setItem(NM,d.name); }catch(e){}
+        location.reload();
+      }).catch(function(e){ loginForm(users,"Could not reach the server. Try again."); });
+    };
+    document.getElementById("sgGo").onclick=go;
+    document.getElementById("sgP").onkeydown=function(e){ if(e.key==="Enter") go(); };
+    document.getElementById("sgOut").onclick=msSignOut;
+    try{ document.getElementById("sgP").focus(); }catch(e){}
+  }
+
+  function chip(html,id){
+    var c=document.getElementById(id); if(!c){ c=document.createElement("div"); c.id=id;
+      c.style.cssText="position:fixed;left:10px;bottom:10px;z-index:2147482000;background:#16324f;color:#fff;border-radius:20px;padding:6px 12px;font:12.5px -apple-system,Segoe UI,Roboto,Arial,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center";
+      document.body.appendChild(c); }
+    c.innerHTML=html; return c;
+  }
+  function modal(html){
+    var m=document.getElementById("sgSubModal"); if(m) m.remove();
+    m=document.createElement("div"); m.id="sgSubModal";
+    m.style.cssText="position:fixed;inset:0;z-index:2147482500;background:rgba(20,32,44,.45);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif";
+    m.innerHTML='<div style="background:#fff;border-radius:14px;padding:22px;max-width:560px;width:100%;color:#16324f;position:relative"><button id="sgMX" style="position:absolute;top:10px;right:12px;border:none;background:#f0f3f6;border-radius:50%;width:28px;height:28px;cursor:pointer;font-size:16px">×</button>'+html+'</div>';
+    document.body.appendChild(m); document.getElementById("sgMX").onclick=function(){ m.remove(); };
+    return m;
+  }
+  function userChip(name){
+    var c=chip('<span>👤 '+esc(name)+'</span><a href="#" id="sgCP" style="color:#bcd8f5">Change password</a><a href="#" id="sgLO" style="color:#bcd8f5">Log out</a>',"sgSubChip");
+    document.getElementById("sgLO").onclick=function(e){ e.preventDefault(); var t=subTok(); clearSub(); rpc("board_sub_logout",{p_token:t}).catch(function(){}).then(function(){ location.reload(); }); };
+    document.getElementById("sgCP").onclick=function(e){ e.preventDefault(); changePw(false); };
+  }
+  function changePw(forced){
+    modal('<h3 style="margin:0 0 12px;font-size:17px">Change your password</h3>'+
+      '<label style="font-size:12.5px;font-weight:600">Current password</label><input id="sgO" type="password" style="'+IN+'">'+
+      '<label style="font-size:12.5px;font-weight:600">New password (4 or more characters)</label><input id="sgN" type="password" style="'+IN+'">'+
+      '<label style="font-size:12.5px;font-weight:600">New password again</label><input id="sgN2" type="password" style="'+IN+'">'+
+      '<div id="sgCE" style="color:#c0392b;font-size:13px;min-height:18px;margin-bottom:6px"></div><button id="sgCGo" style="'+BT+'">Save new password</button>');
+    document.getElementById("sgCGo").onclick=function(){
+      var o=document.getElementById("sgO").value,n=document.getElementById("sgN").value,n2=document.getElementById("sgN2").value,E=document.getElementById("sgCE");
+      if(n!==n2){ E.textContent="The two new passwords do not match."; return; }
+      rpc("board_sub_change_password",{p_token:subTok(),p_old:o,p_new:n}).then(function(d){
+        if(!d||!d.ok){ E.textContent=(d&&d.error)||"Could not change it."; return; }
+        E.style.color="#0f7a4d"; E.textContent="Password changed."; setTimeout(function(){ var m=document.getElementById("sgSubModal"); if(m) m.remove(); },1200);
+      }).catch(function(){ E.textContent="Could not reach the server."; });
+    };
+  }
+
+  /* ---- owner screen ---- */
+  function adminOpen(){
+    modal('<h3 style="margin:0 0 4px;font-size:17px">Board users under orders@</h3><div style="color:#5a6b7b;font-size:12.5px;margin-bottom:12px">Anyone signed in with orders@ must pick one of these users and enter its password. With no active users, orders@ opens the board as before.</div><div id="sgAL">Loading…</div>'+
+      '<h4 style="margin:16px 0 6px;font-size:14px">Add a user</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+      '<input id="sgAN" placeholder="Name (e.g. Ari)" style="'+IN+';margin:0"><input id="sgAU" placeholder="User name (e.g. ari)" style="'+IN+';margin:0"></div>'+
+      '<input id="sgAP" type="password" placeholder="Password (4 or more characters)" autocomplete="new-password" style="'+IN+';margin-top:8px">'+
+      '<div id="sgAE" style="color:#c0392b;font-size:13px;min-height:18px;margin-bottom:6px"></div><button id="sgAGo" style="'+BT+'">Add user</button>');
+    function E(t,ok){ var e=document.getElementById("sgAE"); if(e){ e.style.color=ok?"#0f7a4d":"#c0392b"; e.textContent=t||""; } }
+    function list(){
+      rpc("board_sub_admin",{p_op:"list"}).then(function(d){
+        var box=document.getElementById("sgAL"); if(!box) return;
+        if(!d||!d.ok){ box.textContent=(d&&d.error)||"Could not load."; return; }
+        if(!d.users.length){ box.innerHTML='<div style="color:#9aa7b4;font-size:13px">No users yet.</div>'; return; }
+        box.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:13px">'+d.users.map(function(u){
+          return '<tr style="border-bottom:1px solid #eef1f5"><td style="padding:7px 4px"><b>'+esc(u.name)+'</b> <span style="color:#9aa7b4">('+esc(u.username)+')</span><br><span style="color:#5a6b7b;font-size:11.5px">'+
+            (u.active?"Active":"Turned off")+(u.locked?" · locked (wrong tries)":"")+" · "+(u.last_login?("last sign-in "+new Date(u.last_login).toLocaleString()):"never signed in")+" · "+u.devices+" device(s)</span></td>"+
+            '<td style="padding:7px 4px;text-align:right;white-space:nowrap"><button data-a="reset" data-u="'+esc(u.username)+'" style="'+LK+'">Reset password</button><button data-a="signout" data-u="'+esc(u.username)+'" style="'+LK+'">Sign out everywhere</button><button data-a="'+(u.active?"disable":"enable")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.active?"Turn off":"Turn on")+'</button></td></tr>';
+        }).join("")+'</table>';
+        [].forEach.call(box.querySelectorAll("button[data-a]"),function(b){ b.onclick=function(){
+          var a=b.getAttribute("data-a"), u=b.getAttribute("data-u");
+          if(a==="reset"){ resetPw(u,list); return; }
+          rpc("board_sub_admin",{p_op:a,p_username:u}).then(function(){ list(); });
+        }; });
+      }).catch(function(){ var box=document.getElementById("sgAL"); if(box) box.textContent="Could not reach the server."; });
+    }
+    document.getElementById("sgAGo").onclick=function(){
+      var n=document.getElementById("sgAN").value.trim(), u=document.getElementById("sgAU").value.trim()||n.toLowerCase().replace(/[^a-z0-9]+/g,""), p=document.getElementById("sgAP").value;
+      if(!n||!p){ E("Name and password are needed."); return; }
+      rpc("board_sub_admin",{p_op:"add",p_username:u,p_name:n,p_password:p}).then(function(d){
+        if(!d||!d.ok){ E((d&&d.error)||"Could not add."); return; }
+        E("Added "+n+".",true); document.getElementById("sgAN").value=""; document.getElementById("sgAU").value=""; document.getElementById("sgAP").value=""; list();
+      }).catch(function(){ E("Could not reach the server."); });
+    };
+    list();
+  }
+  function resetPw(u,done){
+    var row=document.createElement("div"); row.style.cssText="margin:10px 0;padding:10px;background:#f6f8fb;border-radius:8px";
+    row.innerHTML='<div style="font-size:13px;margin-bottom:6px">New password for <b>'+esc(u)+'</b> (signs them out on every device):</div><input type="password" autocomplete="new-password" style="'+IN+';margin:0 0 8px"><button style="'+BT+';width:auto;padding:8px 16px">Save</button> <span style="font-size:12.5px;color:#c0392b"></span>';
+    var box=document.getElementById("sgAL"); box.appendChild(row);
+    row.querySelector("button").onclick=function(){
+      rpc("board_sub_admin",{p_op:"reset",p_username:u,p_password:row.querySelector("input").value}).then(function(d){
+        if(!d||!d.ok){ row.querySelector("span").textContent=(d&&d.error)||"Could not reset."; return; } done();
+      });
+    };
+  }
+
+  /* ---- main ---- */
+  var decided=false, tries=0;
+  function run(){
+    var s=sess(); if(!s){ return; }                 // not signed in with Microsoft yet: the page's own sign-in handles that
+    if(s.email===OWNER){ if(!decided){ decided=true; var c=chip('<a href="#" id="sgAdm" style="color:#fff;text-decoration:none">👥 Board users</a>',"sgSubAdmin"); document.getElementById("sgAdm").onclick=function(e){ e.preventDefault(); adminOpen(); }; } return; }
+    rpc("board_sub_status",{}).then(function(st){
+      tries=0;
+      if(!st||!st.required){ decided=true; hideCover(); return; }
+      var t=subTok();
+      if(!t){ decided=true; if(!document.getElementById("sgU")) loginForm(st.users); return; }
+      return rpc("board_sub_check",{p_token:t}).then(function(c){
+        decided=true;
+        if(c&&c.ok){ hideCover(); try{ if(localStorage.getItem(TK)) localStorage.setItem(NM,c.name); else sessionStorage.setItem(NM,c.name); }catch(e){} userChip(c.name); }
+        else { clearSub(); if(!document.getElementById("sgU")) loginForm(st.users,"Please sign in again."); }
+      });
+    }).catch(function(e){ tries++; /* expired Microsoft token is refreshed by the page; try again shortly */ });
+  }
+  function start(){
+    // cover at once for the shared login until the server says who this is (no flash of the board)
+    var s=sess(); if(s&&s.email!==OWNER&&/^orders@/.test(s.email)&&!subTok()) showCover('<div style="text-align:center;color:#5a6b7b;font-size:14px">Checking sign-in…</div>');
+    run();
+    setInterval(function(){ if(!decided||tries>0) run(); },1500);
+    setInterval(run,5*60*1000);                      // re-check: a reset or turn-off by Meir takes effect within minutes
+    window.addEventListener("storage",function(e){ if(e.key===TK||/^sb-.*-auth-token$/.test(e.key||"")){ decided=false; run(); } });
+  }
+  if(document.body) start(); else document.addEventListener("DOMContentLoaded",start);
+})();
