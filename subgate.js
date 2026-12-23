@@ -1,4 +1,5 @@
-/* subgate.js v1 (12/23/26, Meir): second sign-in for shared Microsoft logins on the SurgaMed board.
+/* subgate.js v2 (full-access flag per user: a full-access user sees everything a manager sees; enforced by the database)
+   subgate.js v1 (12/23/26, Meir): second sign-in for shared Microsoft logins on the SurgaMed board.
    When the signed-in Microsoft account (orders@surgamed.com) has board users set up, the page stays covered until one of
    them signs in with their own user name + password. "Keep me signed in on this device" remembers it; Log out forgets it.
    Meir (mweinreb@) gets a "Board users" button to add users, reset passwords, turn users off and sign them out everywhere.
@@ -8,7 +9,8 @@
   var SB_URL="https://ecjemcrpbzeocoiwslcu.supabase.co";
   var SB_KEY="sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
   var OWNER="mweinreb@surgamed.com";
-  var TK="sg_sub_token", NM="sg_sub_name";
+  var TK="sg_sub_token", NM="sg_sub_name", FL="sg_sub_full";
+  window.__sgFull=function(){ try{ var s=sess(); return !!(s&&/^orders@/.test(s.email)&&subTok()&&(localStorage.getItem(FL)||sessionStorage.getItem(FL))==="1"); }catch(e){ return false; } };
   function esc(x){return String(x==null?"":x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
   function sess(){
     try{ for(var i=0;i<localStorage.length;i++){ var k=localStorage.key(i);
@@ -17,7 +19,7 @@
     return null;
   }
   function subTok(){ try{ return localStorage.getItem(TK)||sessionStorage.getItem(TK)||""; }catch(e){ return ""; } }
-  function clearSub(){ try{ localStorage.removeItem(TK); localStorage.removeItem(NM); sessionStorage.removeItem(TK); sessionStorage.removeItem(NM); }catch(e){} }
+  function clearSub(){ try{ localStorage.removeItem(TK); localStorage.removeItem(NM); localStorage.removeItem(FL); sessionStorage.removeItem(TK); sessionStorage.removeItem(NM); sessionStorage.removeItem(FL); }catch(e){} }
   function rpc(fn,args){
     var s=sess(); if(!s) return Promise.reject(new Error("no session"));
     return fetch(SB_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:{apikey:SB_KEY,Authorization:"Bearer "+s.token,"content-type":"application/json"},body:JSON.stringify(args||{})})
@@ -52,7 +54,7 @@
       document.getElementById("sgGo").disabled=true;
       rpc("board_sub_login",{p_username:u,p_password:p,p_remember:r}).then(function(d){
         if(!d||!d.ok){ loginForm(users,(d&&d.error)||"Could not sign in."); try{document.getElementById("sgU").value=u;}catch(e){} return; }
-        clearSub(); try{ (r?localStorage:sessionStorage).setItem(TK,d.token); (r?localStorage:sessionStorage).setItem(NM,d.name); }catch(e){}
+        clearSub(); try{ (r?localStorage:sessionStorage).setItem(TK,d.token); (r?localStorage:sessionStorage).setItem(NM,d.name); (r?localStorage:sessionStorage).setItem(FL,d.full?"1":"0"); }catch(e){}
         location.reload();
       }).catch(function(e){ loginForm(users,"Could not reach the server. Try again."); });
     };
@@ -112,8 +114,8 @@
         if(!d.users.length){ box.innerHTML='<div style="color:#9aa7b4;font-size:13px">No users yet.</div>'; return; }
         box.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:13px">'+d.users.map(function(u){
           return '<tr style="border-bottom:1px solid #eef1f5"><td style="padding:7px 4px"><b>'+esc(u.name)+'</b> <span style="color:#9aa7b4">('+esc(u.username)+')</span><br><span style="color:#5a6b7b;font-size:11.5px">'+
-            (u.active?"Active":"Turned off")+(u.locked?" · locked (wrong tries)":"")+" · "+(u.last_login?("last sign-in "+new Date(u.last_login).toLocaleString()):"never signed in")+" · "+u.devices+" device(s)</span></td>"+
-            '<td style="padding:7px 4px;text-align:right;white-space:nowrap"><button data-a="reset" data-u="'+esc(u.username)+'" style="'+LK+'">Reset password</button><button data-a="signout" data-u="'+esc(u.username)+'" style="'+LK+'">Sign out everywhere</button><button data-a="'+(u.active?"disable":"enable")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.active?"Turn off":"Turn on")+'</button></td></tr>';
+            (u.active?"Active":"Turned off")+(u.full?" · FULL ACCESS (sees everything)":" · standard access")+(u.locked?" · locked (wrong tries)":"")+" · "+(u.last_login?("last sign-in "+new Date(u.last_login).toLocaleString()):"never signed in")+" · "+u.devices+" device(s)</span></td>"+
+            '<td style="padding:7px 4px;text-align:right;white-space:nowrap"><button data-a="reset" data-u="'+esc(u.username)+'" style="'+LK+'">Reset password</button><button data-a="'+(u.full?"full_off":"full_on")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.full?"Remove full access":"Give full access")+'</button><button data-a="signout" data-u="'+esc(u.username)+'" style="'+LK+'">Sign out everywhere</button><button data-a="'+(u.active?"disable":"enable")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.active?"Turn off":"Turn on")+'</button></td></tr>';
         }).join("")+'</table>';
         [].forEach.call(box.querySelectorAll("button[data-a]"),function(b){ b.onclick=function(){
           var a=b.getAttribute("data-a"), u=b.getAttribute("data-u");
@@ -155,7 +157,7 @@
       if(!t){ decided=true; if(!document.getElementById("sgU")) loginForm(st.users); return; }
       return rpc("board_sub_check",{p_token:t}).then(function(c){
         decided=true;
-        if(c&&c.ok){ hideCover(); try{ if(localStorage.getItem(TK)) localStorage.setItem(NM,c.name); else sessionStorage.setItem(NM,c.name); }catch(e){} userChip(c.name); }
+        if(c&&c.ok){ hideCover(); var __was=window.__sgFull(); try{ var __st=localStorage.getItem(TK)?localStorage:sessionStorage; __st.setItem(NM,c.name); __st.setItem(FL,c.full?"1":"0"); }catch(e){} userChip(c.name); if(__was!==!!c.full) location.reload(); }
         else { clearSub(); if(!document.getElementById("sgU")) loginForm(st.users,"Please sign in again."); }
       });
     }).catch(function(e){ tries++; /* expired Microsoft token is refreshed by the page; try again shortly */ });
