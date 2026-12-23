@@ -68,8 +68,9 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f1f6fb}
 header{position:sticky;top:0;z-index:30}
 .ctl{position:sticky;top:var(--hdrH,48px);z-index:29;box-shadow:0 2px 6px rgba(15,23,42,.06)}
 @media(min-width:1000px){
-  .box{overflow-x:clip}
-  .box table:not(.keep) thead th{position:sticky;top:calc(var(--hdrH,48px) + var(--ctlH,56px));background:#fff;z-index:5}
+  #main > .box{overflow-x:clip}
+  #main > .box table:not(.keep) thead th,#main .box > table:not(.keep) thead th{position:sticky;top:calc(var(--hdrH,48px) + var(--ctlH,56px));background:#fff;z-index:5}
+  .ov .box table thead th,[style*="position:fixed"] .box table thead th{position:static}
 }
 @media(max-width:700px){.ctl{position:static;box-shadow:none}}
 

@@ -12,6 +12,8 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+-- Dec 23: customer order sheet -> cart
+drop function if exists public.crm_sheet_match(text[],text[],text[]);
 -- Dec 23: carts saved on the server (synced across computer / phone / app). Rolling back cart.js returns carts to per-browser storage.
 drop trigger if exists crm_carts_touch on public.crm_carts;
 drop function if exists public.crm_carts_touch();

@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SurgaMed — Inventory</title>
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
-<link rel="stylesheet" href="crm.css?v=20261223h">
+<link rel="stylesheet" href="crm.css?v=20261223j">
 <style>.thumb{width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid var(--line);cursor:zoom-in;background:#f1f5f9;display:block}
 .unusual{opacity:.75}
 .lastsold{margin-top:4px;font-size:11px;color:#1d4ed8;cursor:pointer;line-height:1.3}.lastsold:hover{text-decoration:underline}
@@ -25,14 +25,16 @@
   <select id="sort" title="Sort"><option value="mfg" selected>Sort: manufacturer, then Ref #</option><option value="exp">Sort: expiry date</option><option value="new">Sort: last uploaded first</option><option value="old">Sort: first uploaded first</option></select>
   <select id="age" title="Uploaded"><option value="">Uploaded: all time</option><option value="1">Uploaded: past day</option><option value="7">Uploaded: past week</option><option value="14">Uploaded: past 2 weeks</option><option value="30">Uploaded: past month</option><option value="60">Uploaded: past 2 months</option><option value="365">Uploaded: past year</option></select>
   <span class="mut" id="sum"></span>
-  <button class="btn" id="exBtn" style="margin-left:auto" title="Download or email an Excel inventory list for a customer">📄 Excel list for customer</button>
+  <button class="btn" id="csBtn" style="margin-left:auto" title="Upload the Excel a customer sent back and put what they want into a cart">⬆ Customer sheet → cart</button>
+  <button class="btn" id="exBtn" title="Download or email an Excel inventory list for a customer">📄 Excel list for customer</button>
   <button class="btn pri" id="upBtn">⬆ Upload Excel</button>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
 <script src="crm-common.js?v=20261223h"></script>
-<script src="cart.js?v=20261223i"></script>
+<script src="cart.js?v=20261223j"></script>
 <script src="assistant.js?v=20261222f"></script>
 <script src="filters.js?v=20261223g"></script>
+<script src="cartsheet.js?v=20261223j"></script>
 <script src="export.js?v=20261223d"></script>
 <script src="upload.js?v=20261222f"></script>
 <script>
@@ -212,7 +214,7 @@ async function buyers(r){
 }
 main.addEventListener("click",e=>{const tg=e.target.closest("[data-togglep]");if(tg)return setShowP(!SHOWP);const pr=e.target.closest("tr.partial");if(pr){const r=ROWS[+pr.dataset.i];if(r)r.reveal=true;pr.classList.remove("partial");pr.removeAttribute("title");}const hh=e.target.closest("[data-hist]");if(hh)return priceHistory(ROWS[+hh.dataset.hist]);const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
-document.getElementById("src").onchange=()=>load(true);document.getElementById("fBtn").onclick=e=>FILT.open(e.currentTarget,S());FILT.onChange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();document.getElementById("exBtn").onclick=()=>EXPORT.open();window.INVQ=()=>query();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
+document.getElementById("src").onchange=()=>load(true);document.getElementById("fBtn").onclick=e=>FILT.open(e.currentTarget,S());FILT.onChange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();document.getElementById("exBtn").onclick=()=>EXPORT.open();document.getElementById("csBtn").onclick=()=>CARTSHEET.open();window.INVQ=()=>query();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>

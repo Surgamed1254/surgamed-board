@@ -152,19 +152,33 @@ window.CART = (function () {
       if (inp) inp.onkeydown = e => { if (e.key === "Enter") ok(); if (e.key === "Escape") done(null); };
     });
   }
-  async function addTo(cart, r, n) {
+  async function addTo(cart, r, n, quiet) {
     const ex = cart.items.find(i => i.listing_id === String(r.id));
-    if (n == null) { n = await askQty(cart, r); if (n == null) return; }
+    if (n == null) { n = await askQty(cart, r); if (n == null) return { ok: false, msg: "cancelled" }; }
+    const say = quiet ? () => { } : toast;
     const probe = ex || { listing_id: String(r.id), ref: r.ref, name: r.name };
     const want = ex ? Math.min(ex.qty + n, ex.avail) : Math.min(n, Number(r.qty) || n);
     if (!S.carts.includes(cart)) S.carts.push(cart);
     const h = await hold(cart, probe, want);
-    if (!h.ok) { if (!cart.items.length && !cart.form.email && !cart.last) S.carts = S.carts.filter(x => x !== cart); save(); return toast(h.msg); }
+    if (!h.ok) { if (!cart.items.length && !cart.form.email && !cart.form.name && !cart.last) S.carts = S.carts.filter(x => x !== cart); save(); say(h.msg); return { ok: false, msg: h.msg }; }
     changed();
-    if (ex) { ex.qty = want; toast("On hold in " + label(cart, S.carts.indexOf(cart)) + " — quantity " + ex.qty); }
-    else { cart.items.push({ listing_id: String(r.id), account: r.account, name: r.name || "", mfg: r.mfg || "", ref: r.ref || "", exp: r.exp || "", uom: r.uom || "", uomPick: "", uomCount: "", avail: Number(r.qty) || 1, qty: want, price: r.price != null ? Number(r.price) : "" }); toast("Added " + want + " and put on hold for " + label(cart, S.carts.indexOf(cart))); }
-    cart.last = null; S.active = cart.id; save(); draw(); priceCtx(cart).then(() => paintPh(cart));
+    if (ex) { ex.qty = want; say("On hold in " + label(cart, S.carts.indexOf(cart)) + " — quantity " + ex.qty); }
+    else { cart.items.push({ listing_id: String(r.id), account: r.account, name: r.name || "", mfg: r.mfg || "", ref: r.ref || "", exp: r.exp || "", uom: r.uom || "", uomPick: "", uomCount: "", avail: Number(r.qty) || 1, qty: want, price: r.price != null ? Number(r.price) : "" }); say("Added " + want + " and put on hold for " + label(cart, S.carts.indexOf(cart))); }
+    cart.last = null; S.active = cart.id; save(); if (!quiet) { draw(); priceCtx(cart).then(() => paintPh(cart)); }
+    return { ok: true, qty: want };
   }
+  // add many lines at once (customer order sheet): target {cartId} or {name, email} for a new cart; list [{r, n}]
+  async function importItems(target, list) {
+    let cart = target && target.cartId ? S.carts.find(c => c.id === target.cartId) : null;
+    if (!cart) { cart = newCart(); cart.form.name = (target && target.name) || ""; cart.form.email = (target && target.email) || ""; S.carts.push(cart); }
+    const out = [];
+    for (const x of list) out.push({ ...x, res: await addTo(cart, x.r, x.n, true) });
+    if (!cart.items.length && !cart.form.name && !cart.form.email) S.carts = S.carts.filter(c => c !== cart);
+    else S.active = cart.id;
+    save(); changed(); open();
+    return { cartId: cart.id, out };
+  }
+  const listCarts = () => S.carts.map((c, i) => ({ id: c.id, label: label(c, i), items: c.items.length, email: c.form.email, name: c.form.name }));
   function add(r) {
     if (!["SurgaMed", "ShortDated Surgical"].includes(r.account)) return toast("Only SurgaMed and ShortDated stock can be invoiced here.");
     const open = S.carts.filter(c => !c.last || c.items.length);
@@ -294,5 +308,5 @@ window.CART = (function () {
       ${(r.stock || []).length ? `<div style="margin-top:6px"><b>Stock:</b>${r.stock.map(s => `<div>• ${esc(s)}</div>`).join("")}</div>` : ""}${(r.warnings || []).map(w => `<div class="late">⚠️ ${esc(w)}</div>`).join("")}</div>`;
   }
   badge();
-  return { add, open };
+  return { add, open, importItems, listCarts };
 })();
