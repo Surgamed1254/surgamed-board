@@ -348,6 +348,7 @@ body{ background: radial-gradient(1100px 300px at 12% -90px, rgba(21,101,216,.10
     <button class="custbtn" id="itemLookup" style="display:none">📦 Item lookup</button>
     <button class="custbtn" id="mySig" style="background:#5a6b7b;border-color:#5a6b7b">✍️ My signature</button>
     <button class="custbtn" id="teamActivity" style="display:none;background:#5b3fc4;border-color:#5b3fc4">👥 Team activity</button>
+    <button class="custbtn" id="boardUsersBtn" style="display:none;background:#16324f;border-color:#16324f" onclick="if(window.__sgBoardUsers)window.__sgBoardUsers()">🔑 Board users</button>
     <button class="custbtn" id="refreshBtn" style="background:#0f7a4d;border-color:#0f7a4d" title="Refresh now — auto-refreshes every 90s">↻ Refresh</button>
     <span class="whoami" id="whoami"></span>
     <button class="signout" id="signout">Sign out</button>
@@ -2760,7 +2761,7 @@ fetch("https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/inventory-export",{
 })
 .catch(function(err){fail("Download failed: "+err);});
 };menu.appendChild(dl);
-["oppBtn","radarBtn","mySig","teamActivity"].forEach(function(id){var b=document.getElementById(id);if(!b)return;if(id==="teamActivity"&&!window.__IS_ADMIN){b.style.display="none";return;}b.style.display="";b.style.background="transparent";b.style.borderColor="transparent";menu.appendChild(b);});}
+["oppBtn","radarBtn","mySig","teamActivity","boardUsersBtn"].forEach(function(id){var b=document.getElementById(id);if(!b)return;if(id==="teamActivity"&&!window.__IS_ADMIN){b.style.display="none";return;}if(id==="boardUsersBtn"&&!(window.__sgOwner&&window.__sgOwner())){b.style.display="none";return;}b.style.display="";b.style.background="transparent";b.style.borderColor="transparent";menu.appendChild(b);});}
 if(!lockedMoved){var lk=findLocked();if(lk){var rf=document.getElementById("refreshBtn");if(rf&&lk.parentNode){lk.parentNode.insertBefore(rf,lk);}lk.style.display="";lk.style.background="transparent";lk.style.borderColor="transparent";menu.appendChild(lk);lockedMoved=true;}}
 return true;}
 var t=0,iv=setInterval(function(){t++;build();if(lockedMoved||t>80)clearInterval(iv);},250);
@@ -3136,6 +3137,6 @@ setTimeout(add,1200);setTimeout(add,3000);
  new MutationObserver(function(){ if(document.querySelector("table.ltab")) bar(); }).observe(document.documentElement,{childList:true,subtree:true});
 })();
 </script>
-<script>window.__SMFEAT="lead_board"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>
+<script>window.__SMFEAT="lead_board"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=3"></script>
 </body>
 </html>
