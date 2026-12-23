@@ -22,7 +22,7 @@
   <label><input type="checkbox" id="nouom"> Missing UOM only</label>
   <label title="Also show results where your search only appears inside a longer REF or word (shown greyed)"><input type="checkbox" id="incp"> Include partial matches</label>
   <select id="exp"><option value="">Any expiry</option><option value="90">Expiring within 90 days</option><option value="in">In date only</option></select>
-  <select id="sort" title="Sort"><option value="exp">Sort: expiry date</option><option value="new">Sort: last uploaded first</option><option value="old">Sort: first uploaded first</option></select>
+  <select id="sort" title="Sort"><option value="mfg" selected>Sort: manufacturer, then Ref #</option><option value="exp">Sort: expiry date</option><option value="new">Sort: last uploaded first</option><option value="old">Sort: first uploaded first</option></select>
   <select id="age" title="Uploaded"><option value="">Uploaded: all time</option><option value="1">Uploaded: past day</option><option value="7">Uploaded: past week</option><option value="14">Uploaded: past 2 weeks</option><option value="30">Uploaded: past month</option><option value="60">Uploaded: past 2 months</option><option value="365">Uploaded: past year</option></select>
   <span class="mut" id="sum"></span>
   <button class="btn" id="exBtn" style="margin-left:auto" title="Download or email an Excel inventory list for a customer">📄 Excel list for customer</button>
@@ -61,6 +61,7 @@ function query(){
   // upload date: DotMed = date in the SKU (YYMMDD…), else when the listing first appeared; Medstock = first seen
   const ms=S()==="Medstock",col=ms?"first_seen":"listed_on",age=document.getElementById("age").value,so=document.getElementById("sort").value;
   if(age){const d=new Date();d.setDate(d.getDate()-(+age));const ymd=d.toLocaleDateString("en-CA");q=ms?q.gte(col,ymd+"T00:00:00"):q.gte(col,ymd);}
+  if(so==="mfg"){const m=ms?"manufacturer":"mfg",r=ms?"ref":"model";q=q.order(m,{ascending:true,nullsFirst:false}).order(r,{ascending:true,nullsFirst:false});if(!ms)q=q.order("sku",{ascending:true,nullsFirst:false});return q.order("exp_date",{ascending:true,nullsFirst:false}).order("id",{ascending:true}).range(PAGE*N,PAGE*N+N-1);}
   if(so==="new"||so==="old"){q=q.order(col,{ascending:so==="old",nullsFirst:false});if(!ms)q=q.order("id",{ascending:so==="old"});return q.range(PAGE*N,PAGE*N+N-1);}
   return q.order("exp_date",{ascending:ex==="90",nullsFirst:false}).range(PAGE*N,PAGE*N+N-1);
 }
@@ -94,8 +95,8 @@ function viewUI(){
   document.getElementById("exp").style.display=gone?"none":"";document.getElementById("nouom").parentElement.style.display=gone?"none":"";
   {const fb=document.getElementById("fBtn"),fd=document.getElementById("fDesc");fb.style.display=gone?"none":"";fb.textContent=FILT.label(S());fb.classList.toggle("pri",FILT.count(S())>0);
    const d=gone?"":FILT.describe(S());fd.innerHTML=d?esc(d)+' · <a href="#" id="fClear">clear</a>':"";const c=document.getElementById("fClear");if(c)c.onclick=e=>{e.preventDefault();FILT.clear();};}
-  const so=document.getElementById("sort");so.options[0].hidden=gone;if(gone&&so.value==="exp")so.value="new";
-  so.options[1].text=gone?`Sort: newest ${word.toLowerCase()} first`:"Sort: last uploaded first";so.options[2].text=gone?`Sort: oldest ${word.toLowerCase()} first`:"Sort: first uploaded first";
+  const so=document.getElementById("sort"),O=v=>so.querySelector(`option[value="${v}"]`);O("mfg").hidden=gone;O("exp").hidden=gone;if(gone&&(so.value==="exp"||so.value==="mfg"))so.value="new";if(!gone&&so.dataset.was&&so.dataset.gone==="1"){so.value=so.dataset.was;}if(!gone)so.dataset.was=so.value;so.dataset.gone=gone?"1":"0";
+  O("new").text=gone?`Sort: newest ${word.toLowerCase()} first`:"Sort: last uploaded first";O("old").text=gone?`Sort: oldest ${word.toLowerCase()} first`:"Sort: first uploaded first";
   for(const o of document.getElementById("age").options)o.text=word+": "+o.text.replace(/^[^:]+:\s*/,"");
 }
 let GONE=null;
