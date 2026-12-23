@@ -2413,7 +2413,7 @@ function openSignatureEditor(){
 { const sb_=document.getElementById("mySig"); if(sb_) sb_.onclick=openSignatureEditor; }
 
 // ---- Presence / Team activity (admin-only) ----
-const ADMINS=["mweinreb@surgamed.com","sgluck@surgamed.com"];
+const ADMINS=["mweinreb@surgamed.com","sgluck@surgamed.com"]; try{ if(window.__sgFull&&window.__sgFull()) ADMINS.push("orders@surgamed.com"); }catch(e){} /* full-access second-level user (subgate.js) */
 const TEAM=[ {email:"dcalvo@surgamed.com",name:"Deysi"}, {email:"malejo@surgamed.com",name:"Mirian"}, {email:"jlugo@surgamed.com",name:"Jennifer"}, {email:"tcohen@surgamed.com",name:"Tehila"}, {email:"jfish@surgamed.com",name:"Jay"}, {email:"jkushnir@surgamed.com",name:"Jack"} ];
 async function markPresence(u){
   try{ await sb.from("presence").upsert({ id:u.id, email:(u.email||"").toLowerCase(), name:ME, last_seen:new Date().toISOString() }); }catch(e){}
@@ -3136,6 +3136,6 @@ setTimeout(add,1200);setTimeout(add,3000);
  new MutationObserver(function(){ if(document.querySelector("table.ltab")) bar(); }).observe(document.documentElement,{childList:true,subtree:true});
 })();
 </script>
-<script>window.__SMFEAT="lead_board"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=1"></script>
+<script>window.__SMFEAT="lead_board"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>
 </body>
 </html>
