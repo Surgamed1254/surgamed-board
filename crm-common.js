@@ -43,7 +43,7 @@ window.CRM = (function () {
     const { data: reps } = await sb.from("reps").select("id,name,email,role").is("deleted_at", null).order("name");
     const REPS = (reps || []).filter(r => r.email && !/^(orders|ari\.inventory)@/.test(r.email));
     const MYREP = REPS.find(r => (r.email || "").toLowerCase() === ME) || null;
-    const isMgr = (MYREP && MYREP.role === "owner") || ["mweinreb@surgamed.com", "sgluck@surgamed.com"].includes(ME);
+    const isMgr = (MYREP && MYREP.role === "owner") || ["mweinreb@surgamed.com", "sgluck@surgamed.com"].includes(ME) || (ME === "orders@surgamed.com" && !!(window.__sgFull && window.__sgFull()));
     const w = document.getElementById("who"); if (w) w.textContent = MYREP ? MYREP.name : ME;
     return { ME, MYREP, REPS, isMgr };
   }
