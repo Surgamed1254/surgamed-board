@@ -4,7 +4,7 @@ window.EXPORT = (function () {
   const { sb, esc, toast } = CRM;
   const FN = "https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/board-actions";
   const ACCTS = ["SurgaMed", "ShortDated Surgical"];
-  const FIELDS = "id,name,mfg,model,sku,exp_date,quantity,price,uom,condition";
+  const FIELDS = "id,name,mfg,model,sku,exp_date,quantity,price,uom,condition,url";
   const nrm = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const ymd = (d) => d.toLocaleDateString("en-CA");
   const todayS = () => ymd(new Date());
@@ -35,11 +35,11 @@ window.EXPORT = (function () {
       const exp = r.exp_date && !/^2099/.test(r.exp_date) ? r.exp_date : "";
       const expired = !!exp && exp < t;
       const price = r.price != null && Number(r.price) > 0 ? Number(r.price) : null;
-      const base = { mfg: r.mfg || "", ref: r.model || r.sku || "", name: r.name || "", qty: Number(r.quantity) || 0, uom, price, expMin: exp, expMax: exp, expired, n: 1, cond: r.condition || "", ids: r.id ? [String(r.id)] : [] };
+      const base = { mfg: r.mfg || "", ref: r.model || r.sku || "", name: r.name || "", qty: Number(r.quantity) || 0, uom, price, expMin: exp, expMax: exp, expired, n: 1, cond: r.condition || "", ids: r.id ? [String(r.id)] : [], urls: [r.url || ""] };
       if (combine && account === "SurgaMed" && expired && nrm(base.ref)) {
         const k = [nrm(base.mfg), nrm(base.ref), nrm(uom), price == null ? "" : price.toFixed(2)].join("|");
         const g = groups.get(k);
-        if (g) { g.qty += base.qty; g.n++; merged++; g.ids.push(...base.ids); if (exp < g.expMin) g.expMin = exp; if (exp > g.expMax) g.expMax = exp; if (base.name.length > g.name.length) g.name = base.name; continue; }
+        if (g) { g.qty += base.qty; g.n++; merged++; g.ids.push(...base.ids); g.urls.push(...base.urls); if (exp < g.expMin) g.expMin = exp; if (exp > g.expMax) g.expMax = exp; if (base.name.length > g.name.length) g.name = base.name; continue; }
         groups.set(k, base);
       }
       lines.push(base);
@@ -47,26 +47,37 @@ window.EXPORT = (function () {
     lines.sort((a, b) => a.mfg.localeCompare(b.mfg) || a.ref.localeCompare(b.ref) || String(a.expMin).localeCompare(String(b.expMin)));
     return { lines, merged };
   }
-  function sheetFor(XLSX, lines, withPrice, withIds) {
-    const head = ["Manufacturer", "Ref #", "Description", "Expiration", "Qty", "UOM"].concat(withPrice ? ["Price (each)"] : [], withIds ? ["Listing #"] : []);
-    const PC = withPrice ? 6 : -1;
-    const aoa = [head].concat(lines.map((l) => [l.mfg, l.ref, l.name, !l.expMin ? "No expiry" : l.expMin === l.expMax ? l.expMin : l.expMin + " to " + l.expMax, l.qty, l.uom]
-      .concat(withPrice ? [l.price == null ? "Call" : l.price] : [], withIds ? [l.ids.length === 1 && /^\d+$/.test(l.ids[0]) ? Number(l.ids[0]) : l.ids.join(", ")] : [])));
+  // columns the rep can pick before downloading / emailing
+  const COLDEF = [
+    { k: "mfg", h: "Manufacturer", w: 22, on: true }, { k: "ref", h: "Ref #", w: 18, on: true }, { k: "desc", h: "Description", w: 60, on: true },
+    { k: "exp", h: "Expiration", w: 24, on: true }, { k: "qty", h: "Qty", w: 7, on: true }, { k: "uom", h: "UOM", w: 10, on: true },
+    { k: "price", h: "Price (each)", w: 12, on: true }, { k: "listing", h: "DotMed listing #", w: 18, on: false, tip: "Each number opens the listing on DotMed" },
+  ];
+  function pickedCols() { let saved = null; try { saved = JSON.parse(localStorage.getItem("exp.cols") || "null"); } catch (_e) { } return COLDEF.filter((c) => (saved ? saved.includes(c.k) : c.on)); }
+  const dmLink = (id, url) => /^https:\/\/www\.dotmed\.com\/listing\//i.test(url || "") ? url : "https://www.dotmed.com/listing/" + id;
+  function sheetFor(XLSX, lines, cols) {
+    const head = cols.map((c) => c.h);
+    const val = (l, k) => k === "mfg" ? l.mfg : k === "ref" ? l.ref : k === "desc" ? l.name : k === "exp" ? (!l.expMin ? "No expiry" : l.expMin === l.expMax ? l.expMin : l.expMin + " to " + l.expMax)
+      : k === "qty" ? l.qty : k === "uom" ? l.uom : k === "price" ? (l.price == null ? "Call" : l.price)
+      : k === "listing" ? (l.ids.length === 1 && /^\d+$/.test(l.ids[0]) ? Number(l.ids[0]) : l.ids.join(", ")) : "";
+    const aoa = [head].concat(lines.map((l) => cols.map((c) => val(l, c.k))));
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws["!cols"] = [{ wch: 22 }, { wch: 18 }, { wch: 60 }, { wch: 24 }, { wch: 7 }, { wch: 10 }].concat(withPrice ? [{ wch: 12 }] : [], withIds ? [{ wch: 16 }] : []);
+    ws["!cols"] = cols.map((c) => ({ wch: c.w }));
     ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, aoa.length - 1), c: head.length - 1 } }) };
-    // header bold on light blue; every other line light grey; thin grey borders
+    // header bold on light blue; every other line light grey; thin grey borders; listing # is a link to DotMed
     const bd = { style: "thin", color: { rgb: "D9D9D9" } }, border = { top: bd, bottom: bd, left: bd, right: bd };
-    for (let i = 0; i < aoa.length; i++) for (let c = 0; c < head.length; c++) {
-      const ref = XLSX.utils.encode_cell({ r: i, c }); const cell = ws[ref] || (ws[ref] = { t: "s", v: "" });
+    for (let i = 0; i < aoa.length; i++) for (let c = 0; c < cols.length; c++) {
+      const ref = XLSX.utils.encode_cell({ r: i, c }); const cell = ws[ref] || (ws[ref] = { t: "s", v: "" }); const k = cols[c].k, l = lines[i - 1];
       cell.s = i === 0 ? { font: { bold: true, color: { rgb: "1F2937" } }, fill: { patternType: "solid", fgColor: { rgb: "DCE6F1" } }, border, alignment: { vertical: "center" } }
-        : { border, alignment: { vertical: "top", wrapText: c === 2 }, ...(i % 2 === 0 ? { fill: { patternType: "solid", fgColor: { rgb: "EFEFEF" } } } : {}) };
-      if (c === PC && i > 0 && typeof cell.v === "number") cell.z = "$#,##0.00";
-      if (withIds && c === head.length - 1 && i > 0) { cell.s.alignment = { vertical: "top", horizontal: "left", wrapText: true }; if (typeof cell.v === "number") cell.z = "0"; }
+        : { border, alignment: { vertical: "top", wrapText: k === "desc" || k === "listing" }, ...(i % 2 === 0 ? { fill: { patternType: "solid", fgColor: { rgb: "EFEFEF" } } } : {}) };
+      if (i > 0 && k === "price" && typeof cell.v === "number") cell.z = "$#,##0.00";
+      if (i > 0 && k === "listing" && l && l.ids.length) {
+        cell.l = { Target: dmLink(l.ids[0], l.urls && l.urls[0]), Tooltip: l.ids.length > 1 ? "Opens listing " + l.ids[0] + " on DotMed (this line combines " + l.ids.length + " listings)" : "Open on DotMed" };
+        cell.s.font = { color: { rgb: "1D4ED8" }, underline: true }; cell.s.alignment = { ...cell.s.alignment, horizontal: "left" }; if (typeof cell.v === "number") cell.z = "0";
+      }
     }
     return ws;
   }
-
   function freezeTopRow(XLSX, arr) {
     const u8 = new Uint8Array(arr);
     try {
@@ -94,9 +105,10 @@ window.EXPORT = (function () {
       <div style="display:grid;gap:8px">
         <label><input type="radio" name="exS" value="full" checked> <b>Full list</b> for
           <select id="exA"><option value="SurgaMed">SurgaMed</option><option value="ShortDated Surgical">ShortDated Surgical</option><option value="both">Both (one tab each)</option></select></label>
-        <label${onStockView && curSrc !== "Medstock" ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="screen" ${onStockView && curSrc !== "Medstock" ? "" : "disabled"}> <b>What's on screen now</b> — ${esc(curSrc)}${q.trim() ? `, search “${esc(q.trim())}”` : ""}, with the filters you picked${onStockView ? "" : " (switch to In stock first)"}${curSrc === "Medstock" ? " (not for Medstock)" : ""}</label>
+        <label${onStockView && curSrc !== "Medstock" ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="screen" ${onStockView && curSrc !== "Medstock" ? "" : "disabled"}> <b>What's on screen now</b> — ${esc(curSrc)}${q.trim() ? `, search “${esc(q.trim())}”` : ""}${window.FILT && FILT.describe(curSrc) ? " · " + esc(FILT.describe(curSrc)) : ""}, with the filters you picked${onStockView ? "" : " (switch to In stock first)"}${curSrc === "Medstock" ? " (not for Medstock)" : ""}</label>
         <label${cs.length ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="cart" ${cs.length ? "" : "disabled"}> <b>A cart</b> <select id="exC" ${cs.length ? "" : "disabled"}>${cs.map((c, i) => `<option value="${i}">${esc(cartLabel(c, i))} — ${c.items.length} item${c.items.length > 1 ? "s" : ""}</option>`).join("") || "<option>No carts with items</option>"}</select></label>
-        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px"><label><input type="checkbox" id="exP" checked> Include prices</label><label><input type="checkbox" id="exL"> Include DotMed listing #</label><label><input type="checkbox" id="exM" checked> Combine matching SurgaMed expired lines</label></div>
+        <div style="margin-top:6px"><div style="font-weight:700;font-size:12px;margin-bottom:4px">Columns in the file</div><div id="exCols" style="display:flex;gap:6px 14px;flex-wrap:wrap">${COLDEF.map((c) => `<label title="${esc(c.tip || "")}"><input type="checkbox" data-col="${c.k}" ${pickedCols().some((p) => p.k === c.k) ? "checked" : ""}> ${esc(c.h)}${c.k === "listing" ? " (link)" : ""}</label>`).join("")}</div></div>
+        <label style="margin-top:4px"><input type="checkbox" id="exM" checked> Combine matching SurgaMed expired lines into one</label>
       </div>
       <div id="exInfo" class="mut" style="margin:12px 0 0"></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn pri" id="exDl">⬇ Download Excel</button><button class="btn acc" id="exEm">✉ Email to customer…</button></div>
@@ -119,7 +131,7 @@ window.EXPORT = (function () {
     if (cs.length && !onStockView) { /* keep full as default */ }
     let BUILT = null; // {wb, b64, name, lines, scopeText, accounts}
     const scope = () => ov.querySelector('input[name="exS"]:checked').value;
-    ov.querySelectorAll('input[name="exS"],#exA,#exC,#exP,#exL,#exM').forEach((el) => el.addEventListener("change", () => { BUILT = null; $("exInfo").textContent = ""; prefill(); }));
+    ov.querySelectorAll('input[name="exS"],#exA,#exC,#exM,#exCols input').forEach((el) => el.addEventListener("change", () => { BUILT = null; $("exInfo").textContent = ""; prefill(); }));
 
     function brand(accts) { return accts.length === 1 && accts[0] === "ShortDated Surgical" ? "ShortDated Surgical" : "SurgaMed"; }
     function prefill() {
@@ -136,7 +148,11 @@ window.EXPORT = (function () {
     async function build() {
       if (BUILT) return BUILT;
       const XLSX = await xlsxLib();
-      const s = scope(), withPrice = $("exP").checked, withIds = $("exL").checked, combine = $("exM").checked;
+      const s = scope(), combine = $("exM").checked;
+      const want = [...ov.querySelectorAll("#exCols input:checked")].map((x) => x.dataset.col);
+      if (!want.length) { $("exInfo").textContent = "Pick at least one column."; throw new Error("empty"); }
+      try { localStorage.setItem("exp.cols", JSON.stringify(want)); } catch (_e) { }
+      const cols = COLDEF.filter((c) => want.includes(c.k));
       const info = $("exInfo"); info.textContent = "Getting the inventory…";
       let byAcct = {}, scopeText = "";
       if (s === "full") {
@@ -145,10 +161,10 @@ window.EXPORT = (function () {
         scopeText = "full list: " + accts.join(" + ");
       } else if (s === "screen") {
         byAcct[curSrc] = await fetchAll(() => window.INVQ(), (n) => (info.textContent = "Getting the list… " + n.toLocaleString()));
-        scopeText = "on screen: " + curSrc + (q.trim() ? " search \"" + q.trim() + "\"" : "") + " (filters as picked)";
+        scopeText = "on screen: " + curSrc + (q.trim() ? " search \"" + q.trim() + "\"" : "") + (window.FILT && FILT.describe(curSrc) ? " · " + FILT.describe(curSrc) : "") + " (filters as picked)";
       } else {
         const c = cs[+$("exC").value];
-        for (const i of c.items) (byAcct[i.account || "SurgaMed"] = byAcct[i.account || "SurgaMed"] || []).push({ id: i.listing_id, name: i.name, mfg: i.mfg, model: i.ref, exp_date: i.exp, quantity: Number(i.qty) || 1, price: i.price === "" ? null : Number(i.price), uom: i.uomPick ? (i.uomCount ? i.uomPick + "/" + i.uomCount : i.uomPick) : i.uom });
+        for (const i of c.items) (byAcct[i.account || "SurgaMed"] = byAcct[i.account || "SurgaMed"] || []).push({ id: i.listing_id, url: "", name: i.name, mfg: i.mfg, model: i.ref, exp_date: i.exp, quantity: Number(i.qty) || 1, price: i.price === "" ? null : Number(i.price), uom: i.uomPick ? (i.uomCount ? i.uomPick + "/" + i.uomCount : i.uomPick) : i.uom });
         scopeText = "cart: " + cartLabel(c, +$("exC").value);
       }
       const wb = XLSX.utils.book_new(); let total = 0, listings = 0, merged = 0;
@@ -156,7 +172,7 @@ window.EXPORT = (function () {
       for (const a of accts) {
         const r = toLines(byAcct[a], a, combine && s !== "cart");
         total += r.lines.length; listings += byAcct[a].length; merged += r.merged;
-        XLSX.utils.book_append_sheet(wb, sheetFor(XLSX, r.lines, withPrice, withIds), a.slice(0, 31));
+        XLSX.utils.book_append_sheet(wb, sheetFor(XLSX, r.lines, cols), a.slice(0, 31));
       }
       if (!total) { info.textContent = "Nothing to export — the list is empty."; throw new Error("empty"); }
       const tag = s === "screen" && q.trim() ? " - " + q.trim().replace(/[^\w .-]/g, "").slice(0, 30) : s === "cart" ? " - " + String(cartLabel(cs[+$("exC").value], 0)).replace(/[^\w .-]/g, "").slice(0, 30) : "";

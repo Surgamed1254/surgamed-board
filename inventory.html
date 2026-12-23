@@ -18,6 +18,7 @@
   <input id="q" type="search" placeholder="Search item, manufacturer, ref / SKU" style="min-width:260px">
   <select id="view" title="Show"><option value="stock">In stock</option><option value="sold">Sold</option><option value="deleted">Deleted</option></select>
   <select id="src"><option value="SurgaMed">SurgaMed (DotMed)</option><option value="ShortDated Surgical">ShortDated Surgical (DotMed)</option><option value="Medstock">Medstock</option></select>
+  <button class="btn" id="fBtn" title="Filter by manufacturer, expiration, price and quantity">Filters ▾</button><span id="fDesc" class="mut" style="font-size:12px"></span>
   <label><input type="checkbox" id="nouom"> Missing UOM only</label>
   <label title="Also show results where your search only appears inside a longer REF or word (shown greyed)"><input type="checkbox" id="incp"> Include partial matches</label>
   <select id="exp"><option value="">Any expiry</option><option value="90">Expiring within 90 days</option><option value="in">In date only</option></select>
@@ -31,7 +32,8 @@
 <script src="crm-common.js?v=20261223a"></script>
 <script src="cart.js?v=20261222f"></script>
 <script src="assistant.js?v=20261222f"></script>
-<script src="export.js?v=20261223c"></script>
+<script src="filters.js?v=20261223e"></script>
+<script src="export.js?v=20261223d"></script>
 <script src="upload.js?v=20261222f"></script>
 <script>
 {
@@ -53,6 +55,7 @@ function query(){
     if(nouom)ors.push('or(uom.is.null,uom.eq."")');
   }
   if(ors.length)q=q.or(`and(${ors.join(",")})`);
+  q=FILT.apply(q,S());
   if(ex==="90")q=q.gte("exp_date",t).lte("exp_date",addDays(t,90));
   if(ex==="in")q=q.gte("exp_date",t);
   // upload date: DotMed = date in the SKU (YYMMDD…), else when the listing first appeared; Medstock = first seen
@@ -89,6 +92,8 @@ const REASON={"deleted":"Deleted","physical-deleted":"Not on the shelf (stock co
 function viewUI(){
   const v=V(),gone=v!=="stock",word=v==="sold"?"Sold":v==="deleted"?"Deleted":"Uploaded";
   document.getElementById("exp").style.display=gone?"none":"";document.getElementById("nouom").parentElement.style.display=gone?"none":"";
+  {const fb=document.getElementById("fBtn"),fd=document.getElementById("fDesc");fb.style.display=gone?"none":"";fb.textContent=FILT.label(S());fb.classList.toggle("pri",FILT.count(S())>0);
+   const d=gone?"":FILT.describe(S());fd.innerHTML=d?esc(d)+' · <a href="#" id="fClear">clear</a>':"";const c=document.getElementById("fClear");if(c)c.onclick=e=>{e.preventDefault();FILT.clear();};}
   const so=document.getElementById("sort");so.options[0].hidden=gone;if(gone&&so.value==="exp")so.value="new";
   so.options[1].text=gone?`Sort: newest ${word.toLowerCase()} first`:"Sort: last uploaded first";so.options[2].text=gone?`Sort: oldest ${word.toLowerCase()} first`:"Sort: first uploaded first";
   for(const o of document.getElementById("age").options)o.text=word+": "+o.text.replace(/^[^:]+:\s*/,"");
@@ -201,7 +206,7 @@ async function buyers(r){
 }
 main.addEventListener("click",e=>{const tg=e.target.closest("[data-togglep]");if(tg)return setShowP(!SHOWP);const pr=e.target.closest("tr.partial");if(pr){const r=ROWS[+pr.dataset.i];if(r)r.reveal=true;pr.classList.remove("partial");pr.removeAttribute("title");}const hh=e.target.closest("[data-hist]");if(hh)return priceHistory(ROWS[+hh.dataset.hist]);const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
-document.getElementById("src").onchange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();document.getElementById("exBtn").onclick=()=>EXPORT.open();window.INVQ=()=>query();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
+document.getElementById("src").onchange=()=>load(true);document.getElementById("fBtn").onclick=e=>FILT.open(e.currentTarget,S());FILT.onChange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();document.getElementById("exBtn").onclick=()=>EXPORT.open();window.INVQ=()=>query();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>
