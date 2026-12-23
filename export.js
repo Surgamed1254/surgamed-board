@@ -11,7 +11,7 @@ window.EXPORT = (function () {
   let XLSX_P = null;
   function xlsxLib() {
     if (window.XLSX) return Promise.resolve(window.XLSX);
-    if (!XLSX_P) XLSX_P = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"; s.onload = () => res(window.XLSX); s.onerror = () => rej(new Error("Could not load the Excel maker — check your connection.")); document.head.appendChild(s); });
+    if (!XLSX_P) XLSX_P = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"; s.onload = () => res(window.XLSX); s.onerror = () => rej(new Error("Could not load the Excel maker — check your connection.")); document.head.appendChild(s); });
     return XLSX_P;
   }
   function carts() { try { return (JSON.parse(localStorage.getItem("smcarts.v2") || "null") || {}).carts || []; } catch (_e) { return []; } }
@@ -54,7 +54,14 @@ window.EXPORT = (function () {
     ws["!cols"] = [{ wch: 22 }, { wch: 18 }, { wch: 60 }, { wch: 24 }, { wch: 7 }, { wch: 10 }].concat(withPrice ? [{ wch: 12 }] : []);
     ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, aoa.length - 1), c: head.length - 1 } }) };
     ws["!freeze"] = { xSplit: 0, ySplit: 1 }; ws["!views"] = [{ state: "frozen", ySplit: 1 }];
-    if (withPrice) for (let i = 1; i < aoa.length; i++) { const c = ws[XLSX.utils.encode_cell({ r: i, c: 6 })]; if (c && typeof c.v === "number") c.z = "$#,##0.00"; }
+    // header bold on light blue; every other line light grey; thin grey borders
+    const bd = { style: "thin", color: { rgb: "D9D9D9" } }, border = { top: bd, bottom: bd, left: bd, right: bd };
+    for (let i = 0; i < aoa.length; i++) for (let c = 0; c < head.length; c++) {
+      const ref = XLSX.utils.encode_cell({ r: i, c }); const cell = ws[ref] || (ws[ref] = { t: "s", v: "" });
+      cell.s = i === 0 ? { font: { bold: true, color: { rgb: "1F2937" } }, fill: { patternType: "solid", fgColor: { rgb: "DCE6F1" } }, border, alignment: { vertical: "center" } }
+        : { border, alignment: { vertical: "top", wrapText: c === 2 }, ...(i % 2 === 0 ? { fill: { patternType: "solid", fgColor: { rgb: "EFEFEF" } } } : {}) };
+      if (withPrice && c === 6 && i > 0 && typeof cell.v === "number") cell.z = "$#,##0.00";
+    }
     return ws;
   }
 
