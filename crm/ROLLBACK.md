@@ -11,7 +11,7 @@ In a clone of this repo:
 ```
 git checkout main && git pull
 git checkout origin/backup/pre-crm-2026-12-17 -- pipeline.html
-git rm -q today.html customers.html inventory.html invoices.html orders.html crm-common.js crm.css cart.js assistant.js upload.js invoice-actions.js export.js filters.js cartsheet.js arrivals.js custmerge.js sw.js manifest.webmanifest app-icon-192.png app-icon-512.png
+git rm -q today.html customers.html inventory.html invoices.html orders.html crm-common.js crm.css cart.js assistant.js upload.js invoice-actions.js export.js filters.js cartsheet.js arrivals.js custmerge.js chatlink.js sw.js manifest.webmanifest app-icon-192.png app-icon-512.png
 git commit -m "Undo Dec 17 CRM change" && git push origin main
 ```
 
