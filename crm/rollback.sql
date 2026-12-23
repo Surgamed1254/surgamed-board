@@ -12,6 +12,8 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+-- Dec 23: Excel inventory lists for customers (send log). The board-actions function's send_list action is removed by redeploying its v1.
+drop table if exists public.board_list_sends;
 -- Dec 22: Shipped button on Invoices
 drop function if exists public.crm_invoice_shipments(bigint[]);
 drop index if exists public.purchases_invoice_idx;

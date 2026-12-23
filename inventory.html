@@ -24,12 +24,14 @@
   <select id="sort" title="Sort"><option value="exp">Sort: expiry date</option><option value="new">Sort: last uploaded first</option><option value="old">Sort: first uploaded first</option></select>
   <select id="age" title="Uploaded"><option value="">Uploaded: all time</option><option value="1">Uploaded: past day</option><option value="7">Uploaded: past week</option><option value="14">Uploaded: past 2 weeks</option><option value="30">Uploaded: past month</option><option value="60">Uploaded: past 2 months</option><option value="365">Uploaded: past year</option></select>
   <span class="mut" id="sum"></span>
-  <button class="btn pri" id="upBtn" style="margin-left:auto">⬆ Upload Excel</button>
+  <button class="btn" id="exBtn" style="margin-left:auto" title="Download or email an Excel inventory list for a customer">📄 Excel list for customer</button>
+  <button class="btn pri" id="upBtn">⬆ Upload Excel</button>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
-<script src="crm-common.js?v=20261222f"></script>
+<script src="crm-common.js?v=20261223a"></script>
 <script src="cart.js?v=20261222f"></script>
 <script src="assistant.js?v=20261222f"></script>
+<script src="export.js?v=20261223a"></script>
 <script src="upload.js?v=20261222f"></script>
 <script>
 {
@@ -199,7 +201,7 @@ async function buyers(r){
 }
 main.addEventListener("click",e=>{const tg=e.target.closest("[data-togglep]");if(tg)return setShowP(!SHOWP);const pr=e.target.closest("tr.partial");if(pr){const r=ROWS[+pr.dataset.i];if(r)r.reveal=true;pr.classList.remove("partial");pr.removeAttribute("title");}const hh=e.target.closest("[data-hist]");if(hh)return priceHistory(ROWS[+hh.dataset.hist]);const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
-document.getElementById("src").onchange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
+document.getElementById("src").onchange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();document.getElementById("exBtn").onclick=()=>EXPORT.open();window.INVQ=()=>query();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>

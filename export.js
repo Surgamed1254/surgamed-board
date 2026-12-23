@@ -1,0 +1,171 @@
+// Inventory → Excel list for customers (download, or email from the rep's own mailbox via board-actions send_list).
+// SurgaMed expired stock: listings with the same manufacturer + REF + UOM + price are combined into one line (quantities added).
+window.EXPORT = (function () {
+  const { sb, esc, toast } = CRM;
+  const FN = "https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/board-actions";
+  const ACCTS = ["SurgaMed", "ShortDated Surgical"];
+  const FIELDS = "id,name,mfg,model,sku,exp_date,quantity,price,uom,condition";
+  const nrm = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const ymd = (d) => d.toLocaleDateString("en-CA");
+  const todayS = () => ymd(new Date());
+  let XLSX_P = null;
+  function xlsxLib() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (!XLSX_P) XLSX_P = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"; s.onload = () => res(window.XLSX); s.onerror = () => rej(new Error("Could not load the Excel maker — check your connection.")); document.head.appendChild(s); });
+    return XLSX_P;
+  }
+  function carts() { try { return (JSON.parse(localStorage.getItem("smcarts.v2") || "null") || {}).carts || []; } catch (_e) { return []; } }
+  const cartLabel = (c, i) => (c.form && (c.form.name || c.form.email)) || "Cart " + (i + 1);
+
+  async function fetchAll(build, onProgress) {
+    const out = []; const P = 1000;
+    for (let from = 0; from < 40000; from += P) {
+      const { data, error } = await build().range(from, from + P - 1);
+      if (error) throw new Error(error.message);
+      out.push(...(data || [])); onProgress && onProgress(out.length);
+      if (!data || data.length < P) break;
+    }
+    return out;
+  }
+  // rows → customer lines (combine SurgaMed expired duplicates)
+  function toLines(rows, account, combine) {
+    const t = todayS(), lines = [], groups = new Map(); let merged = 0;
+    for (const r of rows) {
+      const uom = CRM.uomFmt ? CRM.uomFmt(r.uom) : (r.uom || "");
+      const exp = r.exp_date && !/^2099/.test(r.exp_date) ? r.exp_date : "";
+      const expired = !!exp && exp < t;
+      const price = r.price != null && Number(r.price) > 0 ? Number(r.price) : null;
+      const base = { mfg: r.mfg || "", ref: r.model || r.sku || "", name: r.name || "", qty: Number(r.quantity) || 0, uom, price, expMin: exp, expMax: exp, expired, n: 1, cond: r.condition || "" };
+      if (combine && account === "SurgaMed" && expired && nrm(base.ref)) {
+        const k = [nrm(base.mfg), nrm(base.ref), nrm(uom), price == null ? "" : price.toFixed(2)].join("|");
+        const g = groups.get(k);
+        if (g) { g.qty += base.qty; g.n++; merged++; if (exp < g.expMin) g.expMin = exp; if (exp > g.expMax) g.expMax = exp; if (base.name.length > g.name.length) g.name = base.name; continue; }
+        groups.set(k, base);
+      }
+      lines.push(base);
+    }
+    lines.sort((a, b) => a.mfg.localeCompare(b.mfg) || a.ref.localeCompare(b.ref) || String(a.expMin).localeCompare(String(b.expMin)));
+    return { lines, merged };
+  }
+  function sheetFor(XLSX, lines, withPrice) {
+    const head = ["Manufacturer", "Ref #", "Description", "Expiration", "Qty", "UOM"].concat(withPrice ? ["Price (each)"] : []);
+    const aoa = [head].concat(lines.map((l) => [l.mfg, l.ref, l.name, !l.expMin ? "No expiry" : l.expMin === l.expMax ? l.expMin : l.expMin + " to " + l.expMax, l.qty, l.uom].concat(withPrice ? [l.price == null ? "Call" : l.price] : [])));
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [{ wch: 22 }, { wch: 18 }, { wch: 60 }, { wch: 24 }, { wch: 7 }, { wch: 10 }].concat(withPrice ? [{ wch: 12 }] : []);
+    ws["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(1, aoa.length - 1), c: head.length - 1 } }) };
+    ws["!freeze"] = { xSplit: 0, ySplit: 1 }; ws["!views"] = [{ state: "frozen", ySplit: 1 }];
+    if (withPrice) for (let i = 1; i < aoa.length; i++) { const c = ws[XLSX.utils.encode_cell({ r: i, c: 6 })]; if (c && typeof c.v === "number") c.z = "$#,##0.00"; }
+    return ws;
+  }
+
+  function open() {
+    const onStockView = !document.getElementById("view") || document.getElementById("view").value === "stock";
+    const curSrc = document.getElementById("src") ? document.getElementById("src").value : "SurgaMed";
+    const cs = carts().filter((c) => (c.items || []).length);
+    const q = (document.getElementById("q") || {}).value || "";
+    const ov = document.createElement("div"); ov.className = "ov"; ov.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:80;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 10px";
+    ov.innerHTML = `<div class="box" style="max-width:620px;width:100%;padding:18px 20px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Inventory list for a customer</h3><button class="btn" data-x>Close</button></div>
+      <p class="mut" style="margin:6px 0 12px">Makes an Excel file you can download or email. On SurgaMed expired stock, listings with the same manufacturer, REF #, UOM and price go out as one line with the quantities added together.</p>
+      <div style="display:grid;gap:8px">
+        <label><input type="radio" name="exS" value="full" checked> <b>Full list</b> for
+          <select id="exA"><option value="SurgaMed">SurgaMed</option><option value="ShortDated Surgical">ShortDated Surgical</option><option value="both">Both (one tab each)</option></select></label>
+        <label${onStockView && curSrc !== "Medstock" ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="screen" ${onStockView && curSrc !== "Medstock" ? "" : "disabled"}> <b>What's on screen now</b> — ${esc(curSrc)}${q.trim() ? `, search “${esc(q.trim())}”` : ""}, with the filters you picked${onStockView ? "" : " (switch to In stock first)"}${curSrc === "Medstock" ? " (not for Medstock)" : ""}</label>
+        <label${cs.length ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="cart" ${cs.length ? "" : "disabled"}> <b>A cart</b> <select id="exC" ${cs.length ? "" : "disabled"}>${cs.map((c, i) => `<option value="${i}">${esc(cartLabel(c, i))} — ${c.items.length} item${c.items.length > 1 ? "s" : ""}</option>`).join("") || "<option>No carts with items</option>"}</select></label>
+        <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:4px"><label><input type="checkbox" id="exP" checked> Include prices</label><label><input type="checkbox" id="exM" checked> Combine matching SurgaMed expired lines</label></div>
+      </div>
+      <div id="exInfo" class="mut" style="margin:12px 0 0"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px"><button class="btn pri" id="exDl">⬇ Download Excel</button><button class="btn acc" id="exEm">✉ Email to customer…</button></div>
+      <div id="exMail" style="display:none;margin-top:14px;border-top:1px solid var(--line,#e2e8f0);padding-top:12px">
+        <div style="display:grid;gap:8px">
+          <label>To <input id="exTo" placeholder="customer@hospital.org (several: separate with commas)" style="width:100%"></label>
+          <label>CC <input id="exCc" placeholder="optional" style="width:100%"></label>
+          ${CRM.isMgr ? `<label>From <select id="exFrom"><option value="me">My mailbox (${esc((CRM.ME || "").toLowerCase())})</option><option value="orders@surgamed.com">orders@surgamed.com</option></select></label>` : ""}
+          <label>Subject <input id="exSub" style="width:100%"></label>
+          <label>Message <textarea id="exTxt" rows="7" style="width:100%"></textarea></label>
+        </div>
+        <div id="exConfirm" style="margin-top:10px"></div>
+        <div style="display:flex;gap:8px;margin-top:10px"><button class="btn acc" id="exSend">Send</button></div>
+      </div>
+    </div>`;
+    document.body.appendChild(ov);
+    const $ = (id) => ov.querySelector("#" + id);
+    ov.querySelector("[data-x]").onclick = () => ov.remove();
+    ov.addEventListener("click", (e) => { if (e.target === ov) ov.remove(); });
+    if (cs.length && !onStockView) { /* keep full as default */ }
+    let BUILT = null; // {wb, b64, name, lines, scopeText, accounts}
+    const scope = () => ov.querySelector('input[name="exS"]:checked').value;
+    ov.querySelectorAll('input[name="exS"],#exA,#exC,#exP,#exM').forEach((el) => el.addEventListener("change", () => { BUILT = null; $("exInfo").textContent = ""; prefill(); }));
+
+    function brand(accts) { return accts.length === 1 && accts[0] === "ShortDated Surgical" ? "ShortDated Surgical" : "SurgaMed"; }
+    function prefill() {
+      const s = scope(); let accts = s === "full" ? ($("exA").value === "both" ? ACCTS : [$("exA").value]) : s === "screen" ? [curSrc] : [...new Set((cs[+$("exC").value]?.items || []).map((i) => i.account || "SurgaMed"))];
+      const c = s === "cart" ? cs[+$("exC").value] : null;
+      if (c && c.form && c.form.email && !$("exTo").value) $("exTo").value = c.form.email;
+      const first = c && c.form && c.form.name ? String(c.form.name).split(/\s+/)[0] : "";
+      const d = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+      $("exSub").value = brand(accts) + " – available inventory (" + d + ")";
+      $("exTxt").value = (first ? "Hi " + first + "," : "Hi,") + "\n\nAttached is our current list of available inventory. Let me know which items you're interested in and I'll send you a quote.\n\nThank you,\n" + (CRM.MYREP && CRM.MYREP.name ? CRM.MYREP.name : "") + "\n" + brand(accts);
+    }
+    prefill();
+
+    async function build() {
+      if (BUILT) return BUILT;
+      const XLSX = await xlsxLib();
+      const s = scope(), withPrice = $("exP").checked, combine = $("exM").checked;
+      const info = $("exInfo"); info.textContent = "Getting the inventory…";
+      let byAcct = {}, scopeText = "";
+      if (s === "full") {
+        const accts = $("exA").value === "both" ? ACCTS : [$("exA").value];
+        for (const a of accts) byAcct[a] = await fetchAll(() => sb.from("crm_inventory_listings").select(FIELDS).eq("account", a).eq("in_stock", true).eq("status", "running").order("id"), (n) => (info.textContent = "Getting " + a + "… " + n.toLocaleString()));
+        scopeText = "full list: " + accts.join(" + ");
+      } else if (s === "screen") {
+        byAcct[curSrc] = await fetchAll(() => window.INVQ(), (n) => (info.textContent = "Getting the list… " + n.toLocaleString()));
+        scopeText = "on screen: " + curSrc + (q.trim() ? " search \"" + q.trim() + "\"" : "") + " (filters as picked)";
+      } else {
+        const c = cs[+$("exC").value];
+        for (const i of c.items) (byAcct[i.account || "SurgaMed"] = byAcct[i.account || "SurgaMed"] || []).push({ id: i.listing_id, name: i.name, mfg: i.mfg, model: i.ref, exp_date: i.exp, quantity: Number(i.qty) || 1, price: i.price === "" ? null : Number(i.price), uom: i.uomPick ? (i.uomCount ? i.uomPick + "/" + i.uomCount : i.uomPick) : i.uom });
+        scopeText = "cart: " + cartLabel(c, +$("exC").value);
+      }
+      const wb = XLSX.utils.book_new(); let total = 0, listings = 0, merged = 0;
+      const accts = Object.keys(byAcct);
+      for (const a of accts) {
+        const r = toLines(byAcct[a], a, combine && s !== "cart");
+        total += r.lines.length; listings += byAcct[a].length; merged += r.merged;
+        XLSX.utils.book_append_sheet(wb, sheetFor(XLSX, r.lines, withPrice), a.slice(0, 31));
+      }
+      if (!total) { info.textContent = "Nothing to export — the list is empty."; throw new Error("empty"); }
+      const tag = s === "screen" && q.trim() ? " - " + q.trim().replace(/[^\w .-]/g, "").slice(0, 30) : s === "cart" ? " - " + String(cartLabel(cs[+$("exC").value], 0)).replace(/[^\w .-]/g, "").slice(0, 30) : "";
+      const name = (accts.length > 1 ? "SurgaMed and ShortDated" : brand(accts)) + " inventory" + tag + " " + todayS() + ".xlsx";
+      const b64 = XLSX.write(wb, { bookType: "xlsx", type: "base64" });
+      info.innerHTML = `<b>${total.toLocaleString()} line${total > 1 ? "s" : ""}</b> from ${listings.toLocaleString()} listing${listings > 1 ? "s" : ""}${merged ? ` — ${merged.toLocaleString()} matching expired listing${merged > 1 ? "s" : ""} combined into existing lines` : ""} · ${(b64.length * 0.75 / 1024 / 1024).toFixed(1)} MB`;
+      BUILT = { wb, b64, name, total, scopeText, accounts: accts.join(" + ") };
+      return BUILT;
+    }
+
+    $("exDl").onclick = async () => {
+      try { const B = await build(); const X = await xlsxLib(); X.writeFile(B.wb, B.name); toast("Downloaded " + B.name); }
+      catch (e) { if (e.message !== "empty") $("exInfo").textContent = e.message; }
+    };
+    $("exEm").onclick = async () => { $("exMail").style.display = ""; $("exTo").focus(); try { await build(); } catch (e) { if (e.message !== "empty") $("exInfo").textContent = e.message; } };
+    $("exSend").onclick = async () => {
+      const to = $("exTo").value.trim(); if (!to) { $("exTo").focus(); return; }
+      let B; try { B = await build(); } catch (e) { if (e.message !== "empty") $("exInfo").textContent = e.message; return; }
+      if (B.b64.length * 0.75 > 3 * 1024 * 1024) { $("exConfirm").innerHTML = '<div class="mut" style="color:#b91c1c">This file is over 3 MB, too big to email. Download it instead, or narrow the list with a search or filters.</div>'; return; }
+      const from = $("exFrom") && $("exFrom").value !== "me" ? $("exFrom").value : (CRM.ME || "your mailbox");
+      $("exConfirm").innerHTML = `<div class="box" style="background:#fff7ed;padding:10px 12px">Send <b>${esc(B.name)}</b> (${B.total.toLocaleString()} line${B.total>1?"s":""}) to <b>${esc(to)}</b>${$("exCc").value.trim() ? " (cc " + esc($("exCc").value.trim()) + ")" : ""} from <b>${esc(from)}</b>? <button class="btn acc" id="exYes">Yes, send it</button> <button class="btn" id="exNo">Not yet</button></div>`;
+      $("exNo").onclick = () => ($("exConfirm").innerHTML = "");
+      $("exYes").onclick = async () => {
+        $("exConfirm").innerHTML = '<div class="mut">Sending…</div>';
+        const { data: { session } } = await sb.auth.getSession(); if (!session) { $("exConfirm").innerHTML = '<div class="mut">Your sign-in expired — reload the page.</div>'; return; }
+        const r = await fetch(FN, { method: "POST", headers: { Authorization: "Bearer " + session.access_token, "content-type": "application/json" },
+          body: JSON.stringify({ op: "send_list", to, cc: $("exCc").value.trim(), from: $("exFrom") ? $("exFrom").value : "me", subject: $("exSub").value, text: $("exTxt").value, filename: B.name, b64: B.b64, rows: B.total, accounts: B.accounts, scope: B.scopeText }) });
+        const d = await r.json().catch(() => ({}));
+        if (!d.ok) { $("exConfirm").innerHTML = `<div class="mut" style="color:#b91c1c">${esc(d.error || "Sending failed.")}</div>`; return; }
+        $("exConfirm").innerHTML = `<div class="mut" style="color:#15803d"><b>Sent</b> to ${esc((d.to || []).join(", "))} from ${esc(d.from)} — it's in that mailbox's Sent Items.</div>`;
+        toast("Inventory list sent to " + (d.to || []).join(", "));
+      };
+    };
+  }
+  return { open, _toLines: toLines };
+})();

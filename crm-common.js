@@ -45,6 +45,7 @@ window.CRM = (function () {
     const MYREP = REPS.find(r => (r.email || "").toLowerCase() === ME) || null;
     const isMgr = (MYREP && MYREP.role === "owner") || ["mweinreb@surgamed.com", "sgluck@surgamed.com"].includes(ME) || (ME === "orders@surgamed.com" && !!(window.__sgFull && window.__sgFull()));
     const w = document.getElementById("who"); if (w) w.textContent = MYREP ? MYREP.name : ME;
+    if (window.CRM) Object.assign(window.CRM, { ME, MYREP, isMgr });
     return { ME, MYREP, REPS, isMgr };
   }
   return { sb, esc, uomFmt, money, today, addDays, dshort, daysSince, toast, header, start };

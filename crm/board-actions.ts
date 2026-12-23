@@ -1,4 +1,4 @@
-// board-actions v1 (12/22/26, Meir): actions the board (surgamed-board pages) runs for a signed-in @surgamed.com rep.
+// board-actions v2 (12/23/26: + send_list) (12/22/26, Meir): actions the board (surgamed-board pages) runs for a signed-in @surgamed.com rep.
 //  upload      {filename, account, b64, upload_anyway?}  Excel/CSV inventory -> the SAME upload engine the Assistant uses (bot-file-upload);
 //                                                       the rep gets the usual WhatsApp report; progress is in bot_file_jobs.
 //  jobs        {}                                       the rep's recent upload jobs (managers: everyone's)
@@ -8,6 +8,8 @@
 //              records a payment received outside PayPal (check / QuickBooks / cash / Zelle / wire / other) on a SENT invoice - same as the
 //              Assistant's mark_paid. pp-invoice-watch then creates the ShipStation order (orderKey ppinv-<id>, never twice) and alerts the rep;
 //              any stock still linked to the invoice comes off DotMed now.
+//  send_list   {to, cc?, subject, text, filename, b64, from?}  emails an inventory Excel built on the board, from the rep's own mailbox
+//              (managers may send from orders@); logged in board_list_sends.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const PP = "https://api-m.paypal.com";
 const FN = "https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/";
@@ -101,6 +103,30 @@ Deno.serve(async (req) => {
     return J({ ok: true, jobs: data ?? [] });
   }
 
+  // ---------- send an inventory list (Excel built on the board) to a customer, from the rep's own Microsoft 365 mailbox ----------
+  if (op === "send_list") {
+    const okEmail = (x: string) => /^[^\s@,;<>]+@[^\s@,;<>]+\.[a-z]{2,}$/i.test(x);
+    const to = (Array.isArray(b.to) ? b.to : String(b.to ?? "").split(/[,;\s]+/)).map((x: string) => String(x).trim()).filter(Boolean);
+    const cc = (Array.isArray(b.cc) ? b.cc : String(b.cc ?? "").split(/[,;\s]+/)).map((x: string) => String(x).trim()).filter(Boolean);
+    if (!to.length || to.length + cc.length > 10 || ![...to, ...cc].every(okEmail)) return J({ ok: false, error: "Enter up to 10 valid email addresses." }, 400);
+    const b64 = String(b.b64 ?? ""); const fname = String(b.filename ?? "SurgaMed inventory.xlsx").replace(/[^\w .()-]/g, "").slice(0, 120) || "inventory.xlsx";
+    if (!b64 || b64.length * 0.75 > 3 * 1024 * 1024) return J({ ok: false, error: "The Excel file is missing or over 3 MB - narrow the list (search or filters) and try again." }, 400);
+    const from = (mgr && String(b.from ?? "").toLowerCase() === "orders@surgamed.com") ? "orders@surgamed.com" : email;
+    const subject = String(b.subject ?? "").trim().slice(0, 200) || "SurgaMed inventory list";
+    const text = String(b.text ?? "").slice(0, 5000);
+    const html = "<div style=\"font-family:Arial,sans-serif;font-size:14px\">" + text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>") + "</div>";
+    const T = Deno.env.get("AZURE_TENANT_ID"), CI = Deno.env.get("AZURE_CLIENT_ID"), CS = Deno.env.get("AZURE_CLIENT_SECRET");
+    if (!T || !CI || !CS) return J({ ok: false, error: "Email is not set up for the board (Microsoft 365 credentials missing)." }, 500);
+    const tr = await fetch(`https://login.microsoftonline.com/${T}/oauth2/v2.0/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: CI, client_secret: CS, grant_type: "client_credentials", scope: "https://graph.microsoft.com/.default" }) });
+    const td = await tr.json().catch(() => ({})); if (!tr.ok) return J({ ok: false, error: "Microsoft 365 sign-in failed." }, 500);
+    const rc = (a: string[]) => a.map((x) => ({ emailAddress: { address: x } }));
+    const msg: any = { subject, body: { contentType: "HTML", content: html }, toRecipients: rc(to), ccRecipients: rc(cc),
+      attachments: [{ "@odata.type": "#microsoft.graph.fileAttachment", name: fname, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBytes: b64 }] };
+    const r = await fetch(`https://graph.microsoft.com/v1.0/users/${from}/sendMail`, { method: "POST", headers: { Authorization: "Bearer " + td.access_token, "content-type": "application/json" }, body: JSON.stringify({ message: msg, saveToSentItems: true }) });
+    if (!r.ok) return J({ ok: false, error: "Sending failed (" + r.status + "): " + (await r.text()).slice(0, 200) }, 500);
+    await sb.from("board_list_sends").insert({ rep_email: email, rep_name: rep.name, from_mailbox: from, to_emails: to, cc_emails: cc, subject, filename: fname, rows: Number(b.rows) || null, accounts: String(b.accounts ?? "").slice(0, 200), scope: String(b.scope ?? "").slice(0, 300) });
+    return J({ ok: true, from, to, cc });
+  }
   // ---------- invoices ----------
   const tok = await ppToken(); if (!tok) return J({ ok: false, error: "PayPal API credentials are not configured." }, 500);
   const H = { Authorization: "Bearer " + tok, "content-type": "application/json" };
