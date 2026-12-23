@@ -12,6 +12,17 @@ drop function if exists public.crm_cadence_steps(text);
 drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
+-- Dec 23 (evening): new stock for customers' requests; rename / merge customers.
+-- Undo any merges first from each customer's History (or: select crm_customer_unmerge(id) from crm_customer_log where action='merge' and undone_at is null;)
+drop function if exists public.crm_new_arrivals(int, text);
+drop function if exists public.crm_arrival_mark(bigint, text, text);
+drop table if exists public.crm_arrival_seen;
+drop function if exists public.crm_customer_rename(bigint, text, text);
+drop function if exists public.crm_customer_dupes(bigint, text);
+drop function if exists public.crm_customer_merge(bigint, bigint, text, text);
+drop function if exists public.crm_customer_unmerge(bigint);
+drop function if exists public.crm_customer_history(bigint);
+-- keep crm_customer_log (it records what was renamed/merged) and the customers.merged_into / merged_at columns
 -- Dec 23 (afternoon): all reps see all customers/invoices, locked customers stay with their rep, Meir's cart override
 -- full-database list back to managers + orders@ + ari.inventory + owner
 create or replace function public.crm_can_see_all() returns boolean language sql stable security definer set search_path to 'public' as $f$

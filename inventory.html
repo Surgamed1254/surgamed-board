@@ -32,6 +32,7 @@
 <main id="main"><div class="empty">Loading…</div></main>
 <script src="crm-common.js?v=20261223h"></script>
 <script src="cart.js?v=20261223l"></script>
+<script src="arrivals.js?v=20261223m"></script>
 <script src="assistant.js?v=20261222f"></script>
 <script src="filters.js?v=20261223g"></script>
 <script src="cartsheet.js?v=20261223j"></script>
@@ -215,7 +216,11 @@ async function buyers(r){
 main.addEventListener("click",e=>{const tg=e.target.closest("[data-togglep]");if(tg)return setShowP(!SHOWP);const pr=e.target.closest("tr.partial");if(pr){const r=ROWS[+pr.dataset.i];if(r)r.reveal=true;pr.classList.remove("partial");pr.removeAttribute("title");}const hh=e.target.closest("[data-hist]");if(hh)return priceHistory(ROWS[+hh.dataset.hist]);const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
 document.getElementById("src").onchange=()=>load(true);document.getElementById("fBtn").onclick=e=>FILT.open(e.currentTarget,S());FILT.onChange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();document.getElementById("exBtn").onclick=()=>EXPORT.open();document.getElementById("csBtn").onclick=()=>CARTSHEET.open();window.INVQ=()=>query();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
-(async()=>{U=await CRM.start(main);if(!U)return;await load(true);})();
+(async()=>{U=await CRM.start(main);if(!U)return;
+  // links from Today ("Open in Inventory"): inventory.html?q=REF&src=ACCOUNT
+  const P=new URLSearchParams(location.search);if(P.get("q"))document.getElementById("q").value=P.get("q");
+  const srcMap={"SurgaMed":"SurgaMed","ShortDated Surgical":"ShortDated Surgical","Medstock":"Medstock"};if(P.get("src")&&srcMap[P.get("src")]){const sel=document.getElementById("src");if([...sel.options].some(o=>o.value===srcMap[P.get("src")]))sel.value=srcMap[P.get("src")];}
+  await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>
 </body></html>

@@ -129,6 +129,7 @@ function render(){
   const replies=due.filter(l=>/reply/i.test(l.next_action||""));
   document.getElementById("sum").textContent=`${L.length} open leads`;
   document.getElementById("main").innerHTML=`
+  <div id="arrivalsBox" style="margin-bottom:14px"></div>
   <div class="stats"><div class="stat hot"><b>${due.length}</b><span>Follow-ups due or overdue</span></div>
   <div class="stat ${replies.length?"hot":""}"><b>${replies.length}</b><span>Replies waiting on you</span></div>
   <div class="stat"><b>${week}</b><span>Coming up this week</span></div>
@@ -196,5 +197,7 @@ async function start(){
 }
 start();
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
-</script><script>window.__SMFEAT="today"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="crm-common.js?v=20261223h"></script><script src="assistant.js?v=20261222c"></script><script src="subgate.js?v=2"></script>
+</script><script>window.__SMFEAT="today"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="crm-common.js?v=20261223h"></script><script src="arrivals.js?v=20261223m"></script>
+<script>new MutationObserver(()=>{const b=document.getElementById("arrivalsBox");if(b&&!b.dataset.on&&window.ARRIVALS){b.dataset.on="1";ARRIVALS.mount(b);}}).observe(document.documentElement,{childList:true,subtree:true});</script>
+<script src="assistant.js?v=20261222c"></script><script src="subgate.js?v=2"></script>
 </body></html>

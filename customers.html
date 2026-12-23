@@ -14,6 +14,8 @@
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
 <script src="crm-common.js?v=20261223h"></script>
+<script src="custmerge.js?v=20261223m"></script>
+<script src="arrivals.js?v=20261223m"></script>
 <script src="assistant.js?v=20261222c"></script>
 <script>
 {
@@ -37,7 +39,7 @@ async function load(reset){
   if(reset){PAGE=0;ROWS=[];DONE=false;}
   const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
   ROWS=ROWS.concat(data||[]);DONE=(data||[]).length<N;PAGE++;
-  document.getElementById("sum").textContent=`${count??ROWS.length} customers${U.isMgr?"":" (yours)"}`;
+  document.getElementById("sum").textContent=`${count??ROWS.length} customers`;
   render();
 }
 function render(){
@@ -48,18 +50,22 @@ function render(){
   const m=document.getElementById("more"); if(m)m.onclick=()=>load(false);
 }
 async function open(id){
-  const c=ROWS.find(x=>x.id==id); if(!c)return;
+  let c=ROWS.find(x=>x.id==id);
+  if(!c){const {data}=await sb.from("customers").select("*").eq("id",id).maybeSingle();if(!data){toast("That customer isn't available (merged, or locked to another rep).");return;}ROWS.push(data);c=data;}
   const ov=document.createElement("div");ov.className="ov";ov.innerHTML=`<div class="drw"><h2>${esc(c.name||c.email||"Customer")}</h2><div class="mut">${esc([c.company,c.country,c.assigned_rep&&"rep: "+c.assigned_rep].filter(Boolean).join(" · "))}</div>
   <div class="mut">${esc(c.email||"")}${c.phone?" · "+esc(c.phone):""}</div>
-  <div class="row" style="margin-top:6px">${c.email?`<a class="btn" target="_blank" href="mailto:${encodeURIComponent(c.email)}">Email</a>`:""}${c.phone?`<a class="btn" target="_blank" href="https://wa.me/${String(c.phone).replace(/\D/g,"")}">WhatsApp</a>`:""}<button class="btn acc" id="toPipe">Add to pipeline</button><button class="btn" id="cls">Close</button></div>
+  <div class="row" style="margin-top:6px">${c.email?`<a class="btn" target="_blank" href="mailto:${encodeURIComponent(c.email)}">Email</a>`:""}${c.phone?`<a class="btn" target="_blank" href="https://wa.me/${String(c.phone).replace(/\D/g,"")}">WhatsApp</a>`:""}<button class="btn acc" id="toPipe">Add to pipeline</button><button class="btn" id="rnB" title="Change the name or company">✏️ Rename</button><button class="btn" id="mgB" title="This customer got split into two records? Merge them">🔗 Merge duplicate</button><button class="btn" id="cls">Close</button></div>
   <div class="row"><div><label>Follow-up date</label><input type="date" id="fu" value="${esc(c.follow_up_date||"")}"></div><div><label>Next step</label><input id="na" value="${esc(c.next_action_override||"")}"></div></div>
   <label>Notes</label><textarea id="nt" rows="3">${esc(c.notes||"")}</textarea><div style="margin-top:6px"><button class="btn pri" id="sv">Save</button></div>
   <div class="row" style="margin-top:12px"><div><span class="mut">Lifetime spend</span><div><b>${money(c.lifetime_spend)}</b></div></div><div><span class="mut">Orders</span><div><b>${c.orders_count||0}</b></div></div><div><span class="mut">Last purchase</span><div><b>${esc(dshort(c.last_purchase_at)||"never")}</b></div></div></div>
   <h3>Open wants & matching stock</h3><div id="wants" class="mut">Loading…</div>
   <h3>Pipeline</h3><div id="leads" class="mut">Loading…</div>
   <h3>Recent purchases</h3><div id="buys" class="mut">Loading…</div>
-  <h3>Communication <span class="mut" style="font-weight:400">WhatsApp &amp; email, newest first</span></h3><div id="comms" class="mut">Loading…</div></div>`;
+  <h3>Communication <span class="mut" style="font-weight:400">WhatsApp &amp; email, newest first</span></h3><div id="comms" class="mut">Loading…</div>
+  <h3>History <span class="mut" style="font-weight:400">renames &amp; merges</span></h3><div id="chist" class="mut">Loading…</div></div>`;
   document.body.appendChild(ov);const $=s=>ov.querySelector(s);
+  const reopen=async()=>{ov.remove();const {data}=await sb.from("customers").select("*").eq("id",c.id).maybeSingle();if(data){const k=ROWS.findIndex(x=>x.id==c.id);if(k>=0)ROWS[k]=data;else ROWS.unshift(data);}await load(true);if(data)open(c.id);};
+  $("#rnB").onclick=()=>CUSTMERGE.rename(c,reopen);$("#mgB").onclick=()=>CUSTMERGE.merge(c,reopen);CUSTMERGE.history($("#chist"),c,reopen);
   $("#cls").onclick=()=>ov.remove();ov.onclick=e=>{if(e.target===ov)ov.remove();};
   $("#sv").onclick=async()=>{const patch={follow_up_date:$("#fu").value||null,next_action_override:$("#na").value.trim()||null,notes:$("#nt").value};const {error}=await sb.from("customers").update(patch).eq("id",c.id);if(error)return alert(error.message);Object.assign(c,patch);toast("Saved");render();};
   // wants + stock
@@ -87,7 +93,7 @@ async function open(id){
 main.addEventListener("click",e=>{const r=e.target.closest("tr[data-id]");if(r)open(r.dataset.id);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),300);};
 document.getElementById("f").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);
-(async()=>{U=await CRM.start(main);if(!U)return;await load(true);const m=location.hash.match(/^#c=(\d+)$/);if(m)open(m[1]);})();
+(async()=>{U=await CRM.start(main);if(!U)return;await load(true);const m=location.hash.match(/^#c=(\d+)$/);if(m)open(m[1]);window.addEventListener("hashchange",()=>{const h=location.hash.match(/^#c=(\d+)$/);if(h)open(h[1]);});})();
 }
 </script><script>window.__SMFEAT="customers"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>
 </body></html>
