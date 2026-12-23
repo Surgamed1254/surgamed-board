@@ -13,6 +13,10 @@ drop policy if exists "team read listing_photos" on public.listing_photos;
 drop function if exists public.crm_hold_set(text, int, text, text);
 drop function if exists public.crm_hold_cart(text, text, boolean);
 -- Dec 23 (afternoon): all reps see all customers/invoices, locked customers stay with their rep, Meir's cart override
+-- full-database list back to managers + orders@ + ari.inventory + owner
+create or replace function public.crm_can_see_all() returns boolean language sql stable security definer set search_path to 'public' as $f$
+  select is_manager() or lower(coalesce(auth.jwt() ->> 'email', '')) in ('orders@surgamed.com', 'ari.inventory@surgamed.com')
+      or exists (select 1 from reps r where r.deleted_at is null and r.role = 'owner' and lower(r.email) = lower(auth.jwt() ->> 'email')) $f$;
 select cron.unschedule('crm-refresh-locks');
 drop index if exists public.customer_email_map_email_lower;
 drop trigger if exists crm_customer_holds_refresh on public.customer_holds;
