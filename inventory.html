@@ -100,11 +100,14 @@ function viewUI(){
   for(const o of document.getElementById("age").options)o.text=word+": "+o.text.replace(/^[^:]+:\s*/,"");
 }
 let GONE=null;
+let LOADN=0;
 async function loadGone(reset){
+  histRun++; const my=++LOADN;
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
   if(S()==="Medstock"){main.innerHTML='<div class="empty">Sold and Deleted are for the DotMed accounts (SurgaMed and ShortDated Surgical).</div>';document.getElementById("sum").textContent="";return;}
   const age=document.getElementById("age").value;let since=null;if(age){const d=new Date();d.setDate(d.getDate()-(+age));since=d.toLocaleDateString("en-CA");}
   const {data,error}=await sb.rpc("crm_inventory_gone",{p_mode:V(),p_account:S(),p_since:since,p_q:document.getElementById("q").value.trim(),p_sort:document.getElementById("sort").value==="old"?"old":"new",p_offset:PAGE*N,p_limit:N});
+  if(my!==LOADN||V()==="stock")return; // you switched views while this was loading
   if(error||!data){main.innerHTML=`<div class="empty">${esc(error?error.message:"Not available")}</div>`;return;}
   GONE=data;
   ROWS=ROWS.concat((data.rows||[]).map(r=>({gone:V(),id:r.listing_id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,sku:r.sku,exp:r.exp_date,uom:uomFmt(r.uom),account:S(),dm:String(r.listing_id),
@@ -128,10 +131,11 @@ function renderGone(){
 }
 async function load(reset){
   viewUI(); if(V()!=="stock")return loadGone(reset);
+  const my=++LOADN;
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
-  const {data,error,count}=await query(); if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
+  const {data,error,count}=await query(); if(my!==LOADN||V()!=="stock")return; if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
   ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",listed:r.first_seen?String(r.first_seen).slice(0,10):"",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",listed:r.listed_on||"",listedEst:!!r.listed_est,uom:uomFmt(r.uom),account:S(),photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",dmUrl:/^https:\/\/www\.dotmed\.com\/listing\//i.test(r.url||"")?r.url:"",dm:String(r.id)}));
-  await fillPhotos(); await fillHolds(); setTimeout(fillHist,0);
+  await fillPhotos(); await fillHolds(); if(my!==LOADN||V()!=="stock")return; setTimeout(fillHist,0);
   DONE=(data||[]).length<N;PAGE++;document.getElementById("sum").textContent=`${(count??ROWS.length).toLocaleString()} in stock`;render();
 }
 
@@ -157,7 +161,7 @@ async function fillHist(){
     const chunk=todo.slice(k,k+20);
     const items=chunk.map(x=>({key:String(x.i),ref:x.r.ref||"",mfg:x.r.mfg||"",listing_id:x.r.account?x.r.dm:""}));
     const {data}=await sb.rpc("crm_price_summary",{p_items:items});
-    if(run!==histRun)return;
+    if(run!==histRun||V()!=="stock")return;
     for(const x of chunk){x.r.histDone=true;const h=data&&data[String(x.i)];if(h)x.r.hist=h;}
     render();
   }
@@ -186,6 +190,7 @@ function bigPhoto(r){
   document.addEventListener("keydown",k);ov.onclick=close;
 }
 function render(){
+  if(V()!=="stock")return renderGone(); // a late background update must never redraw Sold/Deleted in the In-stock layout
   const t=today(),soon=addDays(t,90);
   main.innerHTML=ROWS.length?`<div class="box"><table><thead><tr><th></th><th>Item</th><th>Ref</th><th>Exp</th><th>Qty</th><th>UOM</th><th>Price</th><th></th></tr></thead><tbody>${rowsOrdered((r,i)=>`<tr${pcls(r,i)}><td style="width:64px">${r.photo?`<img class="thumb" src="${esc(r.photo)}" data-big="${i}" alt="Photo of ${esc(r.ref||r.name||"item")}" loading="lazy" onerror="noPhoto(this)">`:'<div class="nophoto">No photo</div>'}</td><td><b>${esc(r.name||"")}</b><div class="mut">${esc([r.mfg,r.extra,r.lot&&"lot "+r.lot,r.listed&&(r.listedEst?"listed ≈ ":"listed ")+CRM.dshort(r.listed)].filter(Boolean).join(" · "))}</div>${(r.holds||[]).map(h=>`<div class="hold"${h.conflict_at?' style="background:#fde8e8;color:#b91c1c"':""}>On hold: ${h.qty} — ${esc(h.rep_name)}${h.customer?` (${esc(h.customer)})`:""}${h.conflict_at?` · ⚠️ ${esc(h.conflict_note||"sold elsewhere")} — rep notified`:""}</div>`).join("")}</td>
   <td>${esc(r.ref||"")}</td><td class="${r.exp&&r.exp<t?"late":r.exp&&r.exp<soon?"soon":""}">${/^2099/.test(r.exp||"")?'<span class="mut">No expiry</span>':esc(r.exp||"")}</td><td>${r.qty??""}${r.held?`<div class="mut">${Math.max(0,(r.qty||0)-r.held)} free</div>`:""}</td><td style="white-space:nowrap">${r.uom?`<b>${esc(r.uom)}</b>${r.uomPartial?'<div class="mut">count per unit missing</div>':""}`:'<span class="pill due">UOM missing</span>'}</td><td>${money(r.price)}${r.price&&r.uom?`<div class="mut">per ${esc(r.uom)}</div>`:""}${r.hist?`<div class="lastsold" data-hist="${i}">Last sold ${money(r.hist.last_price)} · ${esc(CRM.dshort(r.hist.last_date))}<br>${r.hist.n} sale${r.hist.n>1?"s":""} · avg ${money(r.hist.avg)}</div>`:(r.histDone?'<div class="mut" style="font-size:11px">No past sales found</div>':"")}</td>
