@@ -1,4 +1,5 @@
-/* subgate.js v2 (full-access flag per user: a full-access user sees everything a manager sees; enforced by the database)
+/* subgate.js v3 (Board users opens from the lead board More menu, Meir only; signed-in-user bar moved to the bottom right)
+   subgate.js v2 (full-access flag per user: a full-access user sees everything a manager sees; enforced by the database)
    subgate.js v1 (12/23/26, Meir): second sign-in for shared Microsoft logins on the SurgaMed board.
    When the signed-in Microsoft account (orders@surgamed.com) has board users set up, the page stays covered until one of
    them signs in with their own user name + password. "Keep me signed in on this device" remembers it; Log out forgets it.
@@ -10,6 +11,8 @@
   var SB_KEY="sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
   var OWNER="mweinreb@surgamed.com";
   var TK="sg_sub_token", NM="sg_sub_name", FL="sg_sub_full";
+  window.__sgOwner=function(){ try{ var s=sess(); return !!(s&&s.email===OWNER); }catch(e){ return false; } };
+  window.__sgBoardUsers=function(){ if(window.__sgOwner()) adminOpen(); };
   window.__sgFull=function(){ try{ var s=sess(); return !!(s&&/^orders@/.test(s.email)&&subTok()&&(localStorage.getItem(FL)||sessionStorage.getItem(FL))==="1"); }catch(e){ return false; } };
   function esc(x){return String(x==null?"":x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
   function sess(){
@@ -66,7 +69,7 @@
 
   function chip(html,id){
     var c=document.getElementById(id); if(!c){ c=document.createElement("div"); c.id=id;
-      c.style.cssText="position:fixed;left:10px;bottom:10px;z-index:2147482000;background:#16324f;color:#fff;border-radius:20px;padding:6px 12px;font:12.5px -apple-system,Segoe UI,Roboto,Arial,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center";
+      c.style.cssText="position:fixed;right:10px;bottom:10px;z-index:2147482000;background:#16324f;color:#fff;border-radius:20px;padding:6px 12px;font:12.5px -apple-system,Segoe UI,Roboto,Arial,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.25);display:flex;gap:10px;align-items:center";
       document.body.appendChild(c); }
     c.innerHTML=html; return c;
   }
@@ -149,7 +152,7 @@
   var decided=false, tries=0;
   function run(){
     var s=sess(); if(!s){ return; }                 // not signed in with Microsoft yet: the page's own sign-in handles that
-    if(s.email===OWNER){ if(!decided){ decided=true; var c=chip('<a href="#" id="sgAdm" style="color:#fff;text-decoration:none">👥 Board users</a>',"sgSubAdmin"); document.getElementById("sgAdm").onclick=function(e){ e.preventDefault(); adminOpen(); }; } return; }
+    if(s.email===OWNER){ decided=true; return; }   // Meir: no second sign-in; "Board users" is in the lead board More menu
     rpc("board_sub_status",{}).then(function(st){
       tries=0;
       if(!st||!st.required){ decided=true; hideCover(); return; }
