@@ -15,6 +15,7 @@ drop function if exists public.crm_hold_cart(text, text, boolean);
 -- Dec 23 (evening): new stock for customers' requests; rename / merge customers.
 -- Undo any merges first from each customer's History (or: select crm_customer_unmerge(id) from crm_customer_log where action='merge' and undone_at is null;)
 drop function if exists public.crm_new_arrivals(int, text);
+drop function if exists public.crm_is_internal_party(bigint, text, text);
 drop function if exists public.crm_arrival_mark(bigint, text, text);
 drop table if exists public.crm_arrival_seen;
 drop function if exists public.crm_customer_rename(bigint, text, text);
