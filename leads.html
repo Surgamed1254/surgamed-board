@@ -435,6 +435,8 @@ async function showApp(session){
     return;
   }
   ME = (u.user_metadata && (u.user_metadata.name || u.user_metadata.full_name)) || u.email || "unknown";
+  /* second sign-in (subgate.js): actions on the shared orders@ login are recorded under the person who signed in */
+  try{ if(String(u.email||"").toLowerCase()==="orders@surgamed.com"){ const __sn=localStorage.getItem("sg_sub_name")||sessionStorage.getItem("sg_sub_name"); if(__sn) ME=__sn; } }catch(e){}
   document.getElementById("whoami").innerHTML = "Signed in as <b>"+esc(ME)+"</b>";
   // Default each rep's view to their own leads; they can switch to Everyone or anyone specific.
   const REP_EMAILS = { "dcalvo@surgamed.com":"Deysi", "malejo@surgamed.com":"Mirian", "jlugo@surgamed.com":"Jennifer", "tcohen@surgamed.com":"Tehila", "jfish@surgamed.com":"Jay", "jkushnir@surgamed.com":"Jack" };
@@ -3134,5 +3136,6 @@ setTimeout(add,1200);setTimeout(add,3000);
  new MutationObserver(function(){ if(document.querySelector("table.ltab")) bar(); }).observe(document.documentElement,{childList:true,subtree:true});
 })();
 </script>
-<script>window.__SMFEAT="lead_board"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script></body>
+<script>window.__SMFEAT="lead_board"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=1"></script>
+</body>
 </html>
