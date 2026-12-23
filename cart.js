@@ -120,7 +120,7 @@ window.CART = (function () {
   .sug{border:1px solid var(--line);border-radius:8px;max-height:180px;overflow:auto;margin-top:4px}.sug div{padding:7px 9px;cursor:pointer;font-size:13px}.sug div:hover{background:#f1f6fb}
   .linkbox{display:flex;gap:6px;margin-top:6px}.linkbox input{flex:1}
   .phx{font-size:12px;color:#1d4ed8;background:#eef4ff;border-radius:6px;padding:4px 8px;margin:4px 0}
-  @media(max-width:700px){#cartBtn{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:11px 16px;font-size:14px;max-width:55vw}}.pick{position:fixed;inset:0;background:rgba(16,32,48,.35);z-index:60;display:flex;align-items:center;justify-content:center}.pick>div{background:#fff;border-radius:12px;padding:16px;width:min(360px,92vw)}.pick button{display:block;width:100%;text-align:left;margin:6px 0}`;
+  @media(max-width:700px){#cartBtn{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:11px 16px;font-size:14px;max-width:55vw}}.pick .qbtns .btn{display:inline-block;width:auto;margin:0}.pick{position:fixed;inset:0;background:rgba(16,32,48,.35);z-index:60;display:flex;align-items:center;justify-content:center}.pick>div{background:#fff;border-radius:12px;padding:16px;width:min(360px,92vw)}.pick button{display:block;width:100%;text-align:left;margin:6px 0}`;
   document.head.appendChild(css);
   const btn = document.createElement("button"); btn.id = "cartBtn"; document.body.appendChild(btn);
   btn.onclick = () => open();
@@ -137,10 +137,12 @@ window.CART = (function () {
       const max = Math.max(0, stock - othersHold - (ex ? ex.qty : 0));
       const p = document.createElement("div"); p.className = "pick";
       p.innerHTML = `<div style="min-width:280px"><b>How many ${esc(r.ref || r.name || "of this item")}?</b>
-        <div class="mut" style="margin:4px 0 8px">${esc(r.name || "")}${r.uom ? " · " + esc(r.uom) : ""}<br>${stock} in stock${othersHold ? ` · ${othersHold} on hold for others` : ""}${ex ? ` · ${ex.qty} already in this cart` : ""}</div>
+        <div class="mut" style="margin:4px 0 6px">${esc(r.name || "")}${r.uom ? " · " + esc(r.uom) : ""}</div>
+        <div style="font-size:18px;font-weight:800;margin:2px 0 2px;color:${max > 0 ? "#15803d" : "#b91c1c"}">${max} available${ex && max > 0 ? " to add" : ""}</div>
+        <div class="mut" style="font-size:12px;margin-bottom:8px">${stock} in stock${othersHold ? ` · ${othersHold} on hold for others` : ""}${ex ? ` · ${ex.qty} already in this cart` : ""}</div>
         ${max > 0 ? `<input id="cqN" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1 to ${max}" style="width:100%;font-size:16px;padding:8px">
         <div id="cqE" class="mut" style="color:#b91c1c;min-height:18px;font-size:12px"></div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-q="cancel">Cancel</button><button class="btn" data-q="all" title="Add every available unit of this listing">Add all ${max}</button><button class="btn pri" data-q="ok">Add to cart</button></div>`
+        <div class="qbtns" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-q="cancel">Cancel</button><button class="btn" data-q="all" title="Add every available unit of this listing">Add all ${max}</button><button class="btn pri" data-q="ok">Add to cart</button></div>`
         : `<div style="margin:6px 0 10px">None left to add${ex ? " — all of it is already in this cart" : othersHold ? " — the rest is on hold for others" : ""}.</div><div style="text-align:right"><button class="btn" data-q="cancel">OK</button></div>`}</div>`;
       document.body.appendChild(p);
       const inp = p.querySelector("#cqN"); if (inp) setTimeout(() => inp.focus(), 30);

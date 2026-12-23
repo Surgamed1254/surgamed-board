@@ -25,6 +25,11 @@ window.CRM = (function () {
   // Installable app (PWA)
   let deferred = null;
   window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); deferred = e; const b = document.getElementById("crm-install"); if (b) { b.style.display = ""; b.onclick = async () => { deferred.prompt(); await deferred.userChoice; deferred = null; b.style.display = "none"; }; } });
+  // Pinned top: measure the menu and filter bar so the filter bar and table headings sit right under them (see crm.css)
+  function pinSizes() { const h = document.querySelector("header"), c = document.querySelector(".ctl"); const r = document.documentElement.style;
+    r.setProperty("--hdrH", (h ? h.offsetHeight : 0) + "px"); r.setProperty("--ctlH", (c && getComputedStyle(c).position === "sticky" ? c.offsetHeight : 0) + "px"); }
+  window.addEventListener("load", pinSizes); window.addEventListener("resize", pinSizes); setTimeout(pinSizes, 50); setTimeout(pinSizes, 600);
+  if (window.ResizeObserver) { const ro = new ResizeObserver(pinSizes); const watch = () => { const h = document.querySelector("header"), c = document.querySelector(".ctl"); if (h) ro.observe(h); if (c) ro.observe(c); }; window.addEventListener("load", watch); setTimeout(watch, 60); }
   // Phone layout: keep the current page's tab in view in the swipeable menu
   function showActiveTab() { const h = document.querySelector("header"); const on = h && h.querySelector("a.on"); if (on && h.scrollWidth > h.clientWidth) h.scrollLeft = Math.max(0, on.offsetLeft - 90); }
   window.addEventListener("load", showActiveTab); setTimeout(showActiveTab, 300);

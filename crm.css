@@ -63,3 +63,13 @@ tr.click{cursor:pointer}tr.click:hover td{background:#f1f6fb}
   .row{flex-wrap:wrap}
   #crm-toast{bottom:calc(80px + env(safe-area-inset-bottom));max-width:92vw}
 }
+/* Pinned top (Dec 23, 2026): the menu and the search/filter bar stay at the top while scrolling; on wide screens the table's
+   column headings stay pinned just under them. Heights are measured by crm-common.js (--hdrH, --ctlH). */
+header{position:sticky;top:0;z-index:30}
+.ctl{position:sticky;top:var(--hdrH,48px);z-index:29;box-shadow:0 2px 6px rgba(15,23,42,.06)}
+@media(min-width:1000px){
+  .box{overflow-x:clip}
+  .box table:not(.keep) thead th{position:sticky;top:calc(var(--hdrH,48px) + var(--ctlH,56px));background:#fff;z-index:5}
+}
+@media(max-width:700px){.ctl{position:static;box-shadow:none}}
+
