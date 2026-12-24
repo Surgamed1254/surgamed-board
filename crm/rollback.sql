@@ -133,3 +133,9 @@ commit;
 -- drop function if exists public.crm_new_arrivals(integer, text, text);
 -- do $$ declare d text; begin for d in select def from crm_backup_fn_20261224 loop execute d; end loop; end $$;
 -- grant execute on function public.crm_new_arrivals(integer, text) to authenticated;
+
+-- Dec 24: WhatsApp request reader
+-- select cron.unschedule('wa-want-extract-runner'); select cron.unschedule('want-thread-keys');
+-- update crm_job_settings set value = value || '{"enabled": false}' where key = 'wa_want_extract';   -- pause instead of removing
+-- do $$ declare d text; begin select def into d from crm_backup_fn_20261224 where name = 'set_want_thread_keys'; execute d; end $$;
+-- drop function if exists public.wa_want_extract_candidates(integer); drop function if exists public.crm_notify_owner(text);
