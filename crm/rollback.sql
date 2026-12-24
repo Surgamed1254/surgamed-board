@@ -128,3 +128,8 @@ alter table public.active_leads
 drop function if exists public.crm_today();
 
 commit;
+
+-- Dec 24: restore the previous crm_new_arrivals / crm_arrival_mark
+-- drop function if exists public.crm_new_arrivals(integer, text, text);
+-- do $$ declare d text; begin for d in select def from crm_backup_fn_20261224 loop execute d; end loop; end $$;
+-- grant execute on function public.crm_new_arrivals(integer, text) to authenticated;

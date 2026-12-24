@@ -6,14 +6,19 @@ window.ARRIVALS = (function () {
   const SRCS = [["SurgaMed", "SurgaMed"], ["ShortDated Surgical", "ShortDated"], ["Medstock", "Medstock"]];
   let HIDE = new Set(); try { HIDE = new Set(JSON.parse(localStorage.getItem("arr.hide") || "[]")); } catch (_e) { }
   const shown = (r) => !HIDE.has(r.account);
-  try { SCOPE = localStorage.getItem("arr.scope") || "mine"; DAYS = +(localStorage.getItem("arr.days") || 14); } catch (_e) { }
+  let MODE = "both", COLL = new Set();
+  try { SCOPE = localStorage.getItem("arr.scope") || "mine"; DAYS = +(localStorage.getItem("arr.days") || 14); MODE = localStorage.getItem("arr.mode") || "both"; COLL = new Set(JSON.parse(localStorage.getItem("arr.coll") || "[]")); } catch (_e) { }
+  const saveColl = () => { try { localStorage.setItem("arr.coll", JSON.stringify([...COLL].slice(-500))); } catch (_e) { } };
   const invLink = (r) => `inventory.html?q=${encodeURIComponent(r.ref || "")}&src=${encodeURIComponent(r.account)}`;
   const dmLink = (r) => r.account === "Medstock" ? "" : `https://www.dotmed.com/listing/${encodeURIComponent(r.listing_id)}`;
 
   async function load() {
-    const { data, error } = await sb.rpc("crm_new_arrivals", { p_days: DAYS, p_scope: SCOPE });
-    if (error) throw new Error(error.message);
-    DATA = data || []; return DATA;
+    const modes = MODE === "both" ? ["new", "stock"] : [MODE];
+    const res = await Promise.all(modes.map((m) => sb.rpc("crm_new_arrivals", { p_days: m === "new" ? Math.min(DAYS, 60) : DAYS, p_scope: SCOPE, p_mode: m })));
+    const bad = res.find((r) => r.error); if (bad) throw new Error(bad.error.message);
+    const seenK = new Map();
+    res.forEach((r, i) => (r.data || []).forEach((x) => { const k = x.want_id + "|" + x.listing_id, o = seenK.get(k); if (o) { o.why = "both"; return; } x.why = modes[i]; seenK.set(k, x); }));
+    DATA = [...seenK.values()]; return DATA;
   }
   function css() {
     if (document.getElementById("arrCss")) return;
@@ -30,10 +35,16 @@ window.ARRIVALS = (function () {
       <span style="margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:400">
         <select id="arrScope" style="display:none"><option value="mine">My customers</option><option value="all">Everyone's</option></select>
         <span id="arrSrc" style="display:inline-flex;gap:4px;align-items:center" title="Which inventories to show matches from">${SRCS.map(([v, l]) => `<label style="display:inline-flex;gap:3px;align-items:center;padding:3px 8px;border:1px solid #cbd5e1;border-radius:999px;cursor:pointer;width:auto;white-space:nowrap"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"} style="width:auto;margin:0"> ${l} <b data-srcn="${v}" style="font-weight:700"></b></label>`).join("")}</span>
-        <select id="arrDays"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select>
-        <button class="btn" id="arrAll" title="Mark everything here as seen">Mark all seen</button></span></h2><div id="arrBody" class="mut">Loading…</div></div>`;
+        <select id="arrMode" title="Which matches to show"><option value="both">New arrivals + new requests</option><option value="new">Only stock that just came in</option><option value="stock">Everything in stock (by request date)</option></select>
+        <select id="arrDays"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="3650">All time</option></select>
+        <button class="btn" id="arrColl" title="Minimize or open every customer">Collapse all</button>
+        <button class="btn" id="arrAll" title="Mark everything shown as seen (they stay on the list)">Mark all seen</button></span></h2><div id="arrBody" class="mut">Loading…</div></div>`;
     const sc = box.querySelector("#arrScope"), dy = box.querySelector("#arrDays");
+    const md = box.querySelector("#arrMode"); md.value = MODE;
+    if (![...dy.options].some((o) => o.value === String(DAYS))) DAYS = 14;
     sc.value = SCOPE; dy.value = String(DAYS);
+    md.onchange = () => { MODE = md.value; try { localStorage.setItem("arr.mode", MODE); } catch (_e) { } draw(box, true); };
+    box.querySelector("#arrColl").onclick = () => { const keys = [...box.querySelectorAll("[data-ck]")].map((e) => e.dataset.ck); const allColl = keys.length && keys.every((k) => COLL.has(k)); keys.forEach((k) => allColl ? COLL.delete(k) : COLL.add(k)); saveColl(); draw(box, false); };
     sb.rpc("crm_can_see_all").then(({ data }) => { if (data) sc.style.display = ""; else if (SCOPE === "all") { SCOPE = "mine"; sc.value = "mine"; draw(box, true); } });
     sc.onchange = () => { SCOPE = sc.value; try { localStorage.setItem("arr.scope", SCOPE); } catch (_e) { } draw(box, true); };
     box.querySelectorAll("[data-src]").forEach((c) => c.onchange = () => { if (c.checked) HIDE.delete(c.dataset.src); else HIDE.add(c.dataset.src); try { localStorage.setItem("arr.hide", JSON.stringify([...HIDE])); } catch (_e) { } draw(box, false); badge(); });
@@ -49,7 +60,7 @@ window.ARRIVALS = (function () {
     const fresh = ROWSV.filter((r) => !r.seen).length;
     box.querySelector("#arrSum").textContent = ROWSV.length || hid ? `${fresh} new · ${ROWSV.length} match${ROWSV.length === 1 ? "" : "es"}${hid ? ` · ${hid} hidden by the inventory filter` : ""}` : "";
     if (!ROWSV.length && hid) { body.innerHTML = `<div class="empty">All ${hid} match${hid === 1 ? " is" : "es are"} from inventories you've unticked above.</div>`; return; }
-    if (!DATA.length) { body.innerHTML = `<div class="empty">Nothing new for ${SCOPE === "all" ? "anyone's" : "your"} customers' requests in this period. When stock comes in that matches a Ref # a customer asked about, it shows up here.</div>`; return; }
+    if (!DATA.length) { body.innerHTML = `<div class="empty">Nothing for ${SCOPE === "all" ? "anyone's" : "your"} customers' requests in this period. When we have stock that matches a Ref # a customer asked about, it shows up here (items you marked Done stay off until new stock comes in).</div>`; return; }
     const groups = new Map();
     for (const r of ROWSV) { const k = (r.customer_id || "x") + "|" + r.customer; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
     const dm = (r) => r.account !== "Medstock" ? 1 : 0;
@@ -57,16 +68,19 @@ window.ARRIVALS = (function () {
     const newest = (g) => g.reduce((m, r) => (String(r.listed_on) > m ? String(r.listed_on) : m), "");
     const sorted = [...groups.values()].sort((a, b) => (b.some((r) => !r.seen) - a.some((r) => !r.seen)) || (b.some(dm) - a.some(dm)) || newest(b).localeCompare(newest(a)));
     body.innerHTML = sorted.map((rows) => {
-      const c = rows[0];
+      const c = rows[0], ck = String(c.customer_id || c.customer), closed = COLL.has(ck), nNew = rows.filter((r) => !r.seen).length;
+      const refs = [...new Set(rows.map((r) => r.ref || r.want_ref))].slice(0, 4).join(", ") + (new Set(rows.map((r) => r.ref || r.want_ref)).size > 4 ? "…" : "");
       return `<div style="border-top:1px solid var(--line,#e2e8f0);padding:10px 0">
-        <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b style="font-size:15px">${c.customer_id ? `<a href="customers.html#c=${c.customer_id}">${esc(c.customer)}</a>` : esc(c.customer)}</b>
-          ${c.contact && c.contact !== c.customer ? `<span class="mut">${esc(c.contact)}</span>` : ""}${SCOPE === "all" && c.rep ? `<span class="pill gray">${esc(c.rep)}</span>` : ""}</div>
-        ${rows.map((r) => { const free = Math.max(0, Number(r.quantity || 0) - Number(r.held || 0)); const k = r.want_id + "|" + r.listing_id; return `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-top:6px;padding:6px 8px;border-radius:8px;${r.seen ? "" : "background:#f0fdf4"}">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" data-ck="${esc(ck)}" title="${closed ? "Open" : "Minimize"} this customer" style="padding:2px 9px;min-width:30px">${closed ? "▸" : "▾"}</button><b style="font-size:15px">${c.customer_id ? `<a href="customers.html#c=${c.customer_id}">${esc(c.customer)}</a>` : esc(c.customer)}</b>
+          ${c.contact && c.contact !== c.customer ? `<span class="mut">${esc(c.contact)}</span>` : ""}${SCOPE === "all" && c.rep ? `<span class="pill gray">${esc(c.rep)}</span>` : ""}
+          <span class="mut" style="font-size:12px">${rows.length} item${rows.length === 1 ? "" : "s"}${nNew ? ` · <b style="color:#15803d">${nNew} new</b>` : ""}${closed ? " · " + esc(refs) : ""}</span>
+          <button class="btn" data-doneall="${esc(ck)}" style="margin-left:auto;padding:3px 10px" title="Clear all of this customer's items off the list (they come back only if new stock comes in)">✓ Done (all ${rows.length})</button></div>
+        ${closed ? "" : rows.map((r) => { const free = Math.max(0, Number(r.quantity || 0) - Number(r.held || 0)); const k = r.want_id + "|" + r.listing_id; return `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-top:6px;padding:6px 8px;border-radius:8px;${r.seen ? "" : "background:#f0fdf4"}">
           <div style="flex:1;min-width:240px">${r.seen ? "" : '<span class="pill paid" style="margin-right:4px">NEW</span>'}<span class="mut">asked ${r.channel === "whatsapp" ? "on WhatsApp " : r.channel === "email" ? `<a href="#" data-em="${k}" style="color:#1d4ed8;font-weight:700;text-decoration:underline" title="Open the customer's email">✉️ by email</a> ` : ""}for</span> <b>${esc(String(r.asked || "").slice(0, 80))}</b>${r.qty_wanted ? ` <span class="mut">· wants ${r.qty_wanted}</span>` : ""}${r.max_price ? ` <span class="mut">· up to $${Number(r.max_price).toFixed(2)}</span>` : ""}${r.in_date_only ? ' <span class="pill gray">in-date only</span>' : ""}
             <div style="margin-top:3px">${esc(r.mfg || "")} <b>${esc(r.ref || "")}</b> — ${esc(String(r.name || "").slice(0, 70))}</div>
-            <div class="mut" style="font-size:12px">${esc(r.account)}${r.account !== "Medstock" ? " #" + esc(r.listing_id) : ""} · <b style="color:${free ? "#15803d" : "#b91c1c"}">${free} available</b>${r.held ? ` (${r.held} on hold)` : ""}${r.uom ? " · " + esc(r.uom) : ""}${r.price != null ? " · $" + Number(r.price).toFixed(2) : ""}${r.exp_date && !/^2099/.test(r.exp_date) ? " · exp " + esc(r.exp_date) : ""} · came in ${esc(CRM.dshort(r.listed_on))}</div></div>
+            <div class="mut" style="font-size:12px">${esc(r.account)}${r.account !== "Medstock" ? " #" + esc(r.listing_id) : ""} · <b style="color:${free ? "#15803d" : "#b91c1c"}">${free} available</b>${r.held ? ` (${r.held} on hold)` : ""}${r.uom ? " · " + esc(r.uom) : ""}${r.price != null ? " · $" + Number(r.price).toFixed(2) : ""}${r.exp_date && !/^2099/.test(r.exp_date) ? " · exp " + esc(r.exp_date) : ""} · came in ${esc(CRM.dshort(r.listed_on))}${r.why === "stock" ? ' · <span class="pill gray" title="Already in stock when the customer asked">in stock before they asked</span>' : ""}</div></div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">${r.conversation_id ? `<a class="btn" style="background:#25d366;border-color:#25d366;color:#fff" href="chat.html?c=${encodeURIComponent(r.conversation_id)}${r.asked_on ? "&d=" + encodeURIComponent(r.asked_on) : ""}${r.want_ref ? "&q=" + encodeURIComponent(r.want_ref) : ""}" title="Open this customer's WhatsApp conversation at the message where they asked">💬 WhatsApp chat</a>` : ""}${r.channel === "email" ? `<button class="btn" data-em="${k}" style="background:#1d4ed8;border-color:#1d4ed8;color:#fff" title="Read the customer's email and reply from your mailbox">✉️ Email · Reply</button>` : ""}<a class="btn acc" href="${invLink(r)}" title="Open it in Inventory to add it to a cart">Open in Inventory</a>${dmLink(r) ? `<a class="btn" target="_blank" rel="noopener" href="${dmLink(r)}">DotMed</a>` : ""}
-            ${r.seen ? `<button class="btn" data-arr="clear" data-k="${k}">Mark new</button>` : `<button class="btn" data-arr="seen" data-k="${k}">Got it</button>`}<button class="btn" data-mv="${k}" title="Pass this customer request to another rep">➡️ Move to rep</button><button class="btn" data-arr="dismissed" data-k="${k}" title="Hide this match">Not a match</button></div></div>`; }).join("")}</div>`;
+            <button class="btn" data-arr="done" data-k="${k}" style="background:#15803d;border-color:#15803d;color:#fff" title="Taken care of: clear it off the list. It comes back only if new stock of it comes in.">✓ Done</button>${r.seen ? `<button class="btn" data-arr="clear" data-k="${k}">Mark new</button>` : `<button class="btn" data-arr="seen" data-k="${k}" title="Mark as seen (it stays on the list)">Got it</button>`}<button class="btn" data-mv="${k}" title="Pass this customer request to another rep">➡️ Move to rep</button><button class="btn" data-arr="dismissed" data-k="${k}" title="Hide this match">Not a match</button></div></div>`; }).join("")}</div>`;
     }).join("");
     body.querySelectorAll("[data-em]").forEach((b) => b.onclick = (ev) => { ev.preventDefault(); const [w, l] = b.dataset.em.split("|"); const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l); if (r) emailBox(r, box); });
     body.querySelectorAll("[data-mv]").forEach((b) => b.onclick = () => { const [w, l] = b.dataset.mv.split("|"); const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l); if (r) moveBox(r, box); });
@@ -74,8 +88,16 @@ window.ARRIVALS = (function () {
       const [w, l] = b.dataset.k.split("|"); const st = b.dataset.arr;
       await sb.rpc("crm_arrival_mark", { p_want_id: +w, p_listing_id: l, p_state: st });
       const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l);
-      if (st === "dismissed") DATA = DATA.filter((x) => x !== r); else if (r) r.seen = st === "seen" ? "seen" : null;
+      if (st === "dismissed" || st === "done") DATA = DATA.filter((x) => x !== r); else if (r) r.seen = st === "seen" ? "seen" : null;
       draw(box, false); badge();
+      if (st === "done" && r) undoToast([r], box);
+    });
+    body.querySelectorAll("[data-ck]").forEach((b) => b.onclick = () => { const k = b.dataset.ck; COLL.has(k) ? COLL.delete(k) : COLL.add(k); saveColl(); draw(box, false); });
+    body.querySelectorAll("[data-doneall]").forEach((b) => b.onclick = async () => {
+      const k = b.dataset.doneall, rs = DATA.filter((x) => shown(x) && String(x.customer_id || x.customer) === k);
+      b.disabled = true; b.textContent = "Clearing…";
+      await Promise.all(rs.map((r) => sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "done" })));
+      DATA = DATA.filter((x) => !rs.includes(x)); draw(box, false); badge(); undoToast(rs, box);
     });
   }
   // ---------- move a customer request to another rep (owner of the request changes; the new rep is told on WhatsApp) ----------
@@ -178,6 +200,16 @@ window.ARRIVALS = (function () {
         r.seen = "seen"; close(); toast("Reply sent from " + j.from); draw(box, false); badge();
       } catch (e) { msg.textContent = "Not sent: " + e.message; btn.disabled = false; btn.textContent = "Send reply"; }
     };
+  }
+  // "Done" can be undone for a few seconds
+  function undoToast(rs, box) {
+    document.getElementById("arrUndo")?.remove();
+    const t = document.createElement("div"); t.id = "arrUndo";
+    t.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;z-index:9999;display:flex;gap:12px;align-items:center;font-size:14px;box-shadow:0 6px 20px #0005";
+    t.innerHTML = `<span>✓ ${rs.length} item${rs.length === 1 ? "" : "s"} cleared — back only if new stock comes in</span><button style="background:#fff;color:#0f172a;border:0;border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer">Undo</button>`;
+    document.body.appendChild(t);
+    const tm = setTimeout(() => t.remove(), 8000);
+    t.querySelector("button").onclick = async () => { clearTimeout(tm); t.remove(); await Promise.all(rs.map((r) => sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "clear" }))); draw(box, true); badge(); };
   }
   // menu badge: unseen matches for my customers, on every page's Today link
   async function badge() {
