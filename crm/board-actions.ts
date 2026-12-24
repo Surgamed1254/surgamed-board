@@ -1,4 +1,4 @@
-// board-actions v2 (12/23/26: + send_list) (12/22/26, Meir): actions the board (surgamed-board pages) runs for a signed-in @surgamed.com rep.
+// board-actions v3 (12/23/26: + send_list, email_reply) (12/22/26, Meir): actions the board (surgamed-board pages) runs for a signed-in @surgamed.com rep.
 //  upload      {filename, account, b64, upload_anyway?}  Excel/CSV inventory -> the SAME upload engine the Assistant uses (bot-file-upload);
 //                                                       the rep gets the usual WhatsApp report; progress is in bot_file_jobs.
 //  jobs        {}                                       the rep's recent upload jobs (managers: everyone's)
@@ -10,6 +10,7 @@
 //              any stock still linked to the invoice comes off DotMed now.
 //  send_list   {to, cc?, subject, text, filename, b64, from?}  emails an inventory Excel built on the board, from the rep's own mailbox
 //              (managers may send from orders@); logged in board_list_sends.
+//  email_reply {email_id, text, reply_all?}  replies to a customer email from the rep's own mailbox (threaded when the email is in it)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const PP = "https://api-m.paypal.com";
 const FN = "https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/";
@@ -126,6 +127,44 @@ Deno.serve(async (req) => {
     if (!r.ok) return J({ ok: false, error: "Sending failed (" + r.status + "): " + (await r.text()).slice(0, 200) }, 500);
     await sb.from("board_list_sends").insert({ rep_email: email, rep_name: rep.name, from_mailbox: from, to_emails: to, cc_emails: cc, subject, filename: fname, rows: Number(b.rows) || null, accounts: String(b.accounts ?? "").slice(0, 200), scope: String(b.scope ?? "").slice(0, 300) });
     return J({ ok: true, from, to, cc });
+  }
+  // ---------- reply to a customer's email (Today -> New in stock card), from the rep's own Microsoft 365 mailbox ----------
+  if (op === "email_reply") {
+    const eid = Number(b.email_id); const text = String(b.text ?? "").trim().slice(0, 8000);
+    if (!eid || !text) return J({ ok: false, error: "Write a reply first." }, 400);
+    // permission check runs as the signed-in rep (customer locks apply)
+    const usb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: "Bearer " + jwt } } });
+    const { data: th } = await usb.rpc("crm_email_thread", { p_email_id: eid });
+    if (!th) return J({ ok: false, error: "You can't reply to this email (it may belong to another rep's locked customer)." }, 403);
+    const { data: em } = await sb.from("email_messages").select("id,graph_message_id,mailbox,subject,direction,from_name,from_email,to_emails,cc_emails,received_at,sent_at,body_content").eq("id", eid).maybeSingle();
+    if (!em) return J({ ok: false, error: "Email not found." }, 404);
+    const T = Deno.env.get("AZURE_TENANT_ID"), CI = Deno.env.get("AZURE_CLIENT_ID"), CS = Deno.env.get("AZURE_CLIENT_SECRET");
+    if (!T || !CI || !CS) return J({ ok: false, error: "Email is not set up for the board (Microsoft 365 credentials missing)." }, 500);
+    const tr = await fetch(`https://login.microsoftonline.com/${T}/oauth2/v2.0/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: CI, client_secret: CS, grant_type: "client_credentials", scope: "https://graph.microsoft.com/.default" }) });
+    const td = await tr.json().catch(() => ({})); if (!tr.ok) return J({ ok: false, error: "Microsoft 365 sign-in failed." }, 500);
+    const GH = { Authorization: "Bearer " + td.access_token, "content-type": "application/json" };
+    const escH = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+    const html = "<div style=\"font-family:Arial,sans-serif;font-size:14px\">" + escH(text) + "</div>";
+    const all = b.reply_all === true;
+    const mb = String(em.mailbox ?? "").toLowerCase();
+    // 1) the email is in the rep's own mailbox: a real threaded Outlook reply (keeps the conversation and quotes the original)
+    if (mb === email && em.graph_message_id) {
+      const r = await fetch(`https://graph.microsoft.com/v1.0/users/${email}/messages/${encodeURIComponent(em.graph_message_id)}/${all ? "replyAll" : "reply"}`, { method: "POST", headers: GH, body: JSON.stringify({ comment: html }) });
+      if (r.ok || r.status === 202) return J({ ok: true, from: email, threaded: true });
+      if (r.status !== 404) return J({ ok: false, error: "Sending failed (" + r.status + "): " + (await r.text()).slice(0, 200) }, 500);
+    }
+    // 2) otherwise (another rep's mailbox, or the original was moved): a new email from the rep's own mailbox, "Re:" subject, original quoted
+    const cust = em.direction === "inbound" ? [String(em.from_email ?? "")] : (em.to_emails ?? []).map(String);
+    const cc = all ? (em.cc_emails ?? []).map(String).filter((x: string) => x.toLowerCase() !== email) : [];
+    const to = cust.filter((x) => /@/.test(x) && !/@surgamed\.com$/i.test(x));
+    if (!to.length) return J({ ok: false, error: "No customer address on this email." }, 400);
+    const subj = "Re: " + String(em.subject ?? "").replace(/^\s*(re|fw|fwd)\s*:\s*/i, "");
+    const when = new Date(em.received_at ?? em.sent_at ?? Date.now()).toLocaleString("en-US", { timeZone: "America/New_York" });
+    const quoted = html + "<br><hr><div style=\"font-size:12px;color:#555\">On " + when + ", " + escH(String(em.from_name || em.from_email || "")) + " wrote:</div>" + String(em.body_content ?? "");
+    const rc = (a: string[]) => a.map((x) => ({ emailAddress: { address: x } }));
+    const r = await fetch(`https://graph.microsoft.com/v1.0/users/${email}/sendMail`, { method: "POST", headers: GH, body: JSON.stringify({ message: { subject: subj, body: { contentType: "HTML", content: quoted }, toRecipients: rc(to), ccRecipients: rc(cc) }, saveToSentItems: true }) });
+    if (!r.ok) return J({ ok: false, error: "Sending failed (" + r.status + "): " + (await r.text()).slice(0, 200) }, 500);
+    return J({ ok: true, from: email, threaded: false, to });
   }
   // ---------- invoices ----------
   const tok = await ppToken(); if (!tok) return J({ ok: false, error: "PayPal API credentials are not configured." }, 500);

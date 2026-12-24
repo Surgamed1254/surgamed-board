@@ -51,12 +51,13 @@ window.ARRIVALS = (function () {
         <div style="display:flex;gap:8px;align-items:baseline;flex-wrap:wrap"><b style="font-size:15px">${c.customer_id ? `<a href="customers.html#c=${c.customer_id}">${esc(c.customer)}</a>` : esc(c.customer)}</b>
           ${c.contact && c.contact !== c.customer ? `<span class="mut">${esc(c.contact)}</span>` : ""}${SCOPE === "all" && c.rep ? `<span class="pill gray">${esc(c.rep)}</span>` : ""}</div>
         ${rows.map((r) => { const free = Math.max(0, Number(r.quantity || 0) - Number(r.held || 0)); const k = r.want_id + "|" + r.listing_id; return `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-top:6px;padding:6px 8px;border-radius:8px;${r.seen ? "" : "background:#f0fdf4"}">
-          <div style="flex:1;min-width:240px">${r.seen ? "" : '<span class="pill paid" style="margin-right:4px">NEW</span>'}<span class="mut">asked ${r.channel === "whatsapp" ? "on WhatsApp " : r.channel === "email" ? "by email " : ""}for</span> <b>${esc(String(r.asked || "").slice(0, 80))}</b>${r.qty_wanted ? ` <span class="mut">· wants ${r.qty_wanted}</span>` : ""}${r.max_price ? ` <span class="mut">· up to $${Number(r.max_price).toFixed(2)}</span>` : ""}${r.in_date_only ? ' <span class="pill gray">in-date only</span>' : ""}
+          <div style="flex:1;min-width:240px">${r.seen ? "" : '<span class="pill paid" style="margin-right:4px">NEW</span>'}<span class="mut">asked ${r.channel === "whatsapp" ? "on WhatsApp " : r.channel === "email" ? `<a href="#" data-em="${k}" style="color:#1d4ed8;font-weight:700;text-decoration:underline" title="Open the customer's email">✉️ by email</a> ` : ""}for</span> <b>${esc(String(r.asked || "").slice(0, 80))}</b>${r.qty_wanted ? ` <span class="mut">· wants ${r.qty_wanted}</span>` : ""}${r.max_price ? ` <span class="mut">· up to $${Number(r.max_price).toFixed(2)}</span>` : ""}${r.in_date_only ? ' <span class="pill gray">in-date only</span>' : ""}
             <div style="margin-top:3px">${esc(r.mfg || "")} <b>${esc(r.ref || "")}</b> — ${esc(String(r.name || "").slice(0, 70))}</div>
             <div class="mut" style="font-size:12px">${esc(r.account)}${r.account !== "Medstock" ? " #" + esc(r.listing_id) : ""} · <b style="color:${free ? "#15803d" : "#b91c1c"}">${free} available</b>${r.held ? ` (${r.held} on hold)` : ""}${r.uom ? " · " + esc(r.uom) : ""}${r.price != null ? " · $" + Number(r.price).toFixed(2) : ""}${r.exp_date && !/^2099/.test(r.exp_date) ? " · exp " + esc(r.exp_date) : ""} · came in ${esc(CRM.dshort(r.listed_on))}</div></div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">${r.conversation_id ? `<a class="btn" style="background:#25d366;border-color:#25d366;color:#fff" href="chat.html?c=${encodeURIComponent(r.conversation_id)}${r.asked_on ? "&d=" + encodeURIComponent(r.asked_on) : ""}${r.want_ref ? "&q=" + encodeURIComponent(r.want_ref) : ""}" title="Open this customer's WhatsApp conversation at the message where they asked">💬 WhatsApp chat</a>` : ""}<a class="btn acc" href="${invLink(r)}" title="Open it in Inventory to add it to a cart">Open in Inventory</a>${dmLink(r) ? `<a class="btn" target="_blank" rel="noopener" href="${dmLink(r)}">DotMed</a>` : ""}
+          <div style="display:flex;gap:6px;flex-wrap:wrap">${r.conversation_id ? `<a class="btn" style="background:#25d366;border-color:#25d366;color:#fff" href="chat.html?c=${encodeURIComponent(r.conversation_id)}${r.asked_on ? "&d=" + encodeURIComponent(r.asked_on) : ""}${r.want_ref ? "&q=" + encodeURIComponent(r.want_ref) : ""}" title="Open this customer's WhatsApp conversation at the message where they asked">💬 WhatsApp chat</a>` : ""}${r.channel === "email" ? `<button class="btn" data-em="${k}" style="background:#1d4ed8;border-color:#1d4ed8;color:#fff" title="Read the customer's email and reply from your mailbox">✉️ Email · Reply</button>` : ""}<a class="btn acc" href="${invLink(r)}" title="Open it in Inventory to add it to a cart">Open in Inventory</a>${dmLink(r) ? `<a class="btn" target="_blank" rel="noopener" href="${dmLink(r)}">DotMed</a>` : ""}
             ${r.seen ? `<button class="btn" data-arr="clear" data-k="${k}">Mark new</button>` : `<button class="btn" data-arr="seen" data-k="${k}">Got it</button>`}<button class="btn" data-arr="dismissed" data-k="${k}" title="Hide this match">Not a match</button></div></div>`; }).join("")}</div>`;
     }).join("");
+    body.querySelectorAll("[data-em]").forEach((b) => b.onclick = (ev) => { ev.preventDefault(); const [w, l] = b.dataset.em.split("|"); const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l); if (r) emailBox(r, box); });
     body.querySelectorAll("[data-arr]").forEach((b) => b.onclick = async () => {
       const [w, l] = b.dataset.k.split("|"); const st = b.dataset.arr;
       await sb.rpc("crm_arrival_mark", { p_want_id: +w, p_listing_id: l, p_state: st });
@@ -64,6 +65,74 @@ window.ARRIVALS = (function () {
       if (st === "dismissed") DATA = DATA.filter((x) => x !== r); else if (r) r.seen = st === "seen" ? "seen" : null;
       draw(box, false); badge();
     });
+  }
+  // ---------- the customer's email, with a reply box (sends from the rep's own Microsoft 365 mailbox via board-actions) ----------
+  const FN = "https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/board-actions";
+  let MYNAME = null;
+  async function myName() {
+    if (MYNAME !== null) return MYNAME;
+    try { const { data: s } = await sb.auth.getSession(); const em = s && s.session ? s.session.user.email : "";
+      const { data } = await sb.from("reps").select("name").ilike("email", em).limit(1); MYNAME = (data && data[0] && data[0].name) || ""; } catch (_e) { MYNAME = ""; }
+    return MYNAME;
+  }
+  function draft(r, name) {
+    const first = String(r.contact || "").trim().split(/\s+/)[0];
+    const free = Math.max(0, Number(r.quantity || 0) - Number(r.held || 0));
+    const exp = r.exp_date && !/^2099/.test(r.exp_date) ? `, exp ${r.exp_date}` : "";
+    return `Hi${first && /[A-Za-z]/.test(first) ? " " + first : ""},\n\nGood news, the ${[r.mfg, r.ref].filter(Boolean).join(" ")} you asked about just came in. We have ${free}${r.uom ? " " + r.uom : ""} available${exp}.\n\nWould you like me to put it on hold for you?\n\nThanks,\n${name || ""}`.trim();
+  }
+  async function emailBox(r, box) {
+    document.getElementById("emOv")?.remove();
+    const ov = document.createElement("div"); ov.id = "emOv";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;justify-content:flex-end";
+    ov.innerHTML = `<div style="background:#fff;width:min(760px,100%);height:100%;overflow:auto;padding:16px 18px;box-shadow:-8px 0 24px #0003;box-sizing:border-box">
+      <div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1"><div class="mut" style="font-size:12px">Email from ${esc(r.customer)}</div><h2 id="emSubj" style="margin:2px 0 0;font-size:18px">Loading…</h2></div>
+      <button class="btn" id="emX">Close</button></div><div id="emBody" style="margin-top:10px"></div></div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.onclick = (e) => { if (e.target === ov) close(); };
+    ov.querySelector("#emX").onclick = close;
+    const out = ov.querySelector("#emBody");
+    const [{ data: t, error }, name] = await Promise.all([sb.rpc("crm_want_email", { p_want_id: r.want_id }), myName()]);
+    if (error || !t) { ov.querySelector("#emSubj").textContent = "Email not found"; out.innerHTML = `<div class="mut">${esc(error ? error.message : "This request's email isn't in the board (or it belongs to another rep's locked customer).")}</div>`; return; }
+    ov.querySelector("#emSubj").textContent = t.subject || "(no subject)";
+    const msgs = t.messages || []; const asked = msgs.find((m) => m.asked) || msgs[msgs.length - 1];
+    const when = (d) => d ? new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+    out.innerHTML = msgs.map((m, i) => `<div style="border:1px solid ${m.asked ? "#2563eb" : "#e2e8f0"};border-radius:10px;margin-bottom:8px;overflow:hidden">
+        <div data-tg="${i}" style="cursor:pointer;padding:8px 10px;background:${m.dir === "inbound" ? "#eff6ff" : "#f8fafc"};display:flex;gap:8px;flex-wrap:wrap;align-items:baseline">
+          <b>${esc(m.from_name || m.from_email || "")}</b><span class="mut" style="font-size:12px">${esc(m.from_email || "")} → ${esc((m.to_emails || []).join(", "))}${(m.cc_emails || []).length ? " · cc " + esc(m.cc_emails.join(", ")) : ""}</span>
+          <span class="mut" style="margin-left:auto;font-size:12px">${m.asked ? '<span class="pill paid">the request</span> ' : ""}${esc(when(m.at))}</span></div>
+        <div data-bd="${i}" style="${m === asked ? "" : "display:none"}"></div></div>`).join("") + `
+      <div style="border:2px solid #1d4ed8;border-radius:10px;padding:10px;margin-top:12px;position:sticky;bottom:0;background:#fff">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Reply to ${esc(t.customer_email || "")}</b>
+          ${(asked && (asked.cc_emails || []).length) ? '<label style="font-size:13px;display:inline-flex;gap:4px;align-items:center;width:auto"><input type="checkbox" id="emAll" style="width:auto;margin:0"> Reply all</label>' : ""}
+          <span class="mut" style="font-size:12px;margin-left:auto">${t.mine ? "Sends from your mailbox, in this same Outlook conversation" : "Sends from your own mailbox as a “Re:” email (this email is in " + esc(t.mailbox || "another mailbox") + ")"}</span></div>
+        <textarea id="emTxt" rows="8" style="width:100%;box-sizing:border-box;margin-top:6px;font:14px Arial,sans-serif;padding:8px;border-radius:8px;border:1px solid #cbd5e1">${esc(draft(r, name))}</textarea>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><span class="mut" id="emMsg" style="margin-right:auto;font-size:13px"></span><button class="btn" id="emCancel">Cancel</button><button class="btn acc" id="emSend" style="background:#1d4ed8;border-color:#1d4ed8;color:#fff">Send reply</button></div></div>`;
+    const show = (i) => { const m = msgs[i], el = out.querySelector(`[data-bd="${i}"]`); if (el.dataset.done) return; el.dataset.done = 1;
+      const fr = document.createElement("iframe"); fr.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+      fr.style.cssText = "width:100%;border:0;min-height:120px;display:block";
+      const html = /html/i.test(m.ctype || "") ? String(m.body || "") : `<pre style="white-space:pre-wrap;font:14px Arial,sans-serif">${esc(m.body || "")}</pre>`;
+      fr.srcdoc = `<base target="_blank"><style>body{font:14px Arial,sans-serif;margin:10px;word-break:break-word}img{max-width:100%;height:auto}</style>` + html;
+      fr.onload = () => { try { fr.style.height = Math.min(4000, fr.contentDocument.documentElement.scrollHeight + 10) + "px"; } catch (_e) { fr.style.height = "500px"; } };
+      el.appendChild(fr); };
+    out.querySelectorAll("[data-tg]").forEach((h) => h.onclick = () => { const i = +h.dataset.tg, el = out.querySelector(`[data-bd="${i}"]`); el.style.display = el.style.display === "none" ? "" : "none"; show(i); });
+    if (asked) show(msgs.indexOf(asked));
+    ov.querySelector("#emCancel").onclick = close;
+    ov.querySelector("#emSend").onclick = async () => {
+      const btn = ov.querySelector("#emSend"), msg = ov.querySelector("#emMsg"), text = ov.querySelector("#emTxt").value.trim();
+      if (!text) { msg.textContent = "Write a reply first."; return; }
+      btn.disabled = true; btn.textContent = "Sending…"; msg.textContent = "";
+      try {
+        const { data: s } = await sb.auth.getSession();
+        const res = await fetch(FN, { method: "POST", headers: { "content-type": "application/json", Authorization: "Bearer " + (s && s.session ? s.session.access_token : "") },
+          body: JSON.stringify({ op: "email_reply", email_id: (asked || {}).id || t.email_id, text, reply_all: !!(ov.querySelector("#emAll") || {}).checked }) });
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok || !j.ok) throw new Error(j.error || "HTTP " + res.status);
+        await sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "seen" });
+        r.seen = "seen"; close(); toast("Reply sent from " + j.from); draw(box, false); badge();
+      } catch (e) { msg.textContent = "Not sent: " + e.message; btn.disabled = false; btn.textContent = "Send reply"; }
+    };
   }
   // menu badge: unseen matches for my customers, on every page's Today link
   async function badge() {

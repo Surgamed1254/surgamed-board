@@ -30,3 +30,5 @@ The board's server functions `cart-invoice` and `board-actions` can be switched 
 The saved copies are in the table `crm_backup_20261217`. Keep that table until you're sure you won't need to undo.
 
 Do step 2 after step 1 (the new pages need the new columns).
+
+- Dec 23 (evening): Today → email popup + reply. Undo: the two `drop function` lines for crm_want_email / crm_email_thread in rollback.sql; board-actions v3 only adds the `email_reply` action (redeploy v2 from git history to remove it); revert arrivals.js.
