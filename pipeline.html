@@ -40,6 +40,7 @@ header h1{font-size:17px;margin:0}header a,header button{background:rgba(255,255
 @media(max-width:700px){.col{flex-basis:80vw}.sum{margin-left:0}}
 @media(max-width:700px){header{position:sticky;top:0;z-index:30;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top));gap:6px}header::-webkit-scrollbar{display:none}header h1{font-size:15px;flex:0 0 auto;white-space:nowrap}header a,header button{flex:0 0 auto;padding:8px 12px;font-size:13px;white-space:nowrap}#who{display:none}.ctl{padding:8px 10px;gap:6px}.ctl select,.ctl input:not([type=checkbox]){flex:1 1 calc(50% - 6px);font-size:16px;padding:9px 8px}.ctl label{flex:1 1 calc(50% - 6px)}main{padding:10px 8px calc(96px + env(safe-area-inset-bottom))}.btn{padding:9px 12px}.drw input,.drw select,.drw textarea{font-size:16px}}
 
+/* pinned top bar (Dec 24) */header{position:sticky;top:0;z-index:30}.ctl{position:sticky;top:var(--hdrH,48px);z-index:29;box-shadow:0 2px 6px rgba(15,23,42,.06)}@media(max-width:700px){.ctl{position:static;box-shadow:none}}
 </style></head><body>
 <header><h1>Sales Pipeline</h1><a href="today.html">Today</a><a href="customers.html">Customers</a><a href="inventory.html">Inventory</a><a href="invoices.html">Invoices</a><a href="orders.html">Pick list &amp; orders</a><a href="import.html">Import leads from Excel</a><button id="newBtn">+ New lead</button><a href="leads.html">Lead Board</a><span id="who" style="font-size:12px;opacity:.85;margin-left:auto"></span></header>
 <div class="ctl">
@@ -172,6 +173,6 @@ async function start(){
   const m=location.hash.match(/^#lead=([0-9a-f-]{36})$/i); if(m&&LEADS.some(x=>x.id===m[1]))openLead(m[1]);
 }
 start();
-</script><script>window.__SMFEAT="pipeline"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="crm-common.js?v=20261223h"></script><script src="arrivals.js?v=20261223s"></script>
+</script><script>window.__SMFEAT="pipeline"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="crm-common.js?v=20261223h"></script><script src="arrivals.js?v=20261224a"></script>
 <script src="assistant.js?v=20261222c"></script><script src="subgate.js?v=2"></script>
 </body></html>

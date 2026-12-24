@@ -28,6 +28,11 @@ drop function if exists public.crm_duplicate_pairs(int);
 drop function if exists public.crm_mark_not_duplicates(bigint, bigint);
 drop table if exists public.crm_not_duplicates;
 drop function if exists public.crm_want_email(bigint);
+drop function if exists public.crm_want_transfer(bigint[], bigint, text);
+drop function if exists public.crm_active_reps();
+-- moved requests: put them back first if you want (crm_want_transfers has from_rep_id), e.g.
+-- update wants w set owner_rep_id = t.from_rep_id from crm_want_transfers t where t.want_id = w.id;
+drop table if exists public.crm_want_transfers;
 drop function if exists public.crm_email_thread(bigint);
 -- keep crm_customer_log (it records what was renamed/merged) and the customers.merged_into / merged_at columns
 -- Dec 23 (afternoon): all reps see all customers/invoices, locked customers stay with their rep, Meir's cart override

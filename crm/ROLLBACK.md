@@ -32,3 +32,4 @@ The saved copies are in the table `crm_backup_20261217`. Keep that table until y
 Do step 2 after step 1 (the new pages need the new columns).
 
 - Dec 23 (evening): Today → email popup + reply. Undo: the two `drop function` lines for crm_want_email / crm_email_thread in rollback.sql; board-actions v3 only adds the `email_reply` action (redeploy v2 from git history to remove it); revert arrivals.js.
+- Dec 24: Inventory "All 3 inventories" (default), pinned top bar on Today/Pipeline/Import, "Move to rep" on New-in-stock cards (crm_want_transfer, crm_active_reps, crm_want_transfers log). Undo: the drop lines in rollback.sql (run the commented update first to give moved requests back), and revert inventory.html, filters.js, export.js, arrivals.js, today.html, pipeline.html, import.html.

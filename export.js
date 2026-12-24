@@ -105,7 +105,7 @@ window.EXPORT = (function () {
       <div style="display:grid;gap:8px">
         <label><input type="radio" name="exS" value="full" checked> <b>Full list</b> for
           <select id="exA"><option value="SurgaMed">SurgaMed</option><option value="ShortDated Surgical">ShortDated Surgical</option><option value="both">Both (one tab each)</option></select></label>
-        <label${onStockView && curSrc !== "Medstock" ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="screen" ${onStockView && curSrc !== "Medstock" ? "" : "disabled"}> <b>What's on screen now</b> — ${esc(curSrc)}${q.trim() ? `, search “${esc(q.trim())}”` : ""}${window.FILT && FILT.describe(curSrc) ? " · " + esc(FILT.describe(curSrc)) : ""}, with the filters you picked${onStockView ? "" : " (switch to In stock first)"}${curSrc === "Medstock" ? " (not for Medstock)" : ""}</label>
+        <label${onStockView && curSrc !== "Medstock" ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="screen" ${onStockView && curSrc !== "Medstock" ? "" : "disabled"}> <b>What's on screen now</b> — ${esc(curSrc === "All" ? "SurgaMed + ShortDated (Medstock is not in customer lists)" : curSrc)}${q.trim() ? `, search “${esc(q.trim())}”` : ""}${window.FILT && FILT.describe(curSrc) ? " · " + esc(FILT.describe(curSrc)) : ""}, with the filters you picked${onStockView ? "" : " (switch to In stock first)"}${curSrc === "Medstock" ? " (not for Medstock)" : ""}</label>
         <label${cs.length ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="cart" ${cs.length ? "" : "disabled"}> <b>A cart</b> <select id="exC" ${cs.length ? "" : "disabled"}>${cs.map((c, i) => `<option value="${i}">${esc(cartLabel(c, i))} — ${c.items.length} item${c.items.length > 1 ? "s" : ""}</option>`).join("") || "<option>No carts with items</option>"}</select></label>
         <div style="margin-top:6px"><div style="font-weight:700;font-size:12px;margin-bottom:4px">Columns in the file</div><div id="exCols" style="display:flex;gap:6px 14px;flex-wrap:wrap">${COLDEF.map((c) => `<label title="${esc(c.tip || "")}"><input type="checkbox" data-col="${c.k}" ${pickedCols().some((p) => p.k === c.k) ? "checked" : ""}> ${esc(c.h)}${c.k === "listing" ? " (link)" : ""}</label>`).join("")}</div></div>
         <label style="margin-top:4px"><input type="checkbox" id="exM" checked> Combine matching SurgaMed expired lines into one</label>
@@ -135,7 +135,7 @@ window.EXPORT = (function () {
 
     function brand(accts) { return accts.length === 1 && accts[0] === "ShortDated Surgical" ? "ShortDated Surgical" : "SurgaMed"; }
     function prefill() {
-      const s = scope(); let accts = s === "full" ? ($("exA").value === "both" ? ACCTS : [$("exA").value]) : s === "screen" ? [curSrc] : [...new Set((cs[+$("exC").value]?.items || []).map((i) => i.account || "SurgaMed"))];
+      const s = scope(); let accts = s === "full" ? ($("exA").value === "both" ? ACCTS : [$("exA").value]) : s === "screen" ? (curSrc === "All" ? ACCTS : [curSrc]) : [...new Set((cs[+$("exC").value]?.items || []).map((i) => i.account || "SurgaMed"))];
       const c = s === "cart" ? cs[+$("exC").value] : null;
       if (c && c.form && c.form.email && !$("exTo").value) $("exTo").value = c.form.email;
       const first = c && c.form && c.form.name ? String(c.form.name).split(/\s+/)[0] : "";
@@ -160,7 +160,7 @@ window.EXPORT = (function () {
         for (const a of accts) byAcct[a] = await fetchAll(() => sb.from("crm_inventory_listings").select(FIELDS).eq("account", a).eq("in_stock", true).eq("status", "running").order("id"), (n) => (info.textContent = "Getting " + a + "… " + n.toLocaleString()));
         scopeText = "full list: " + accts.join(" + ");
       } else if (s === "screen") {
-        byAcct[curSrc] = await fetchAll(() => window.INVQ(), (n) => (info.textContent = "Getting the list… " + n.toLocaleString()));
+        for (const a of (curSrc === "All" ? ACCTS : [curSrc])) byAcct[a] = await fetchAll(() => window.INVQ(a), (n) => (info.textContent = "Getting " + a + "… " + n.toLocaleString()));
         scopeText = "on screen: " + curSrc + (q.trim() ? " search \"" + q.trim() + "\"" : "") + (window.FILT && FILT.describe(curSrc) ? " · " + FILT.describe(curSrc) : "") + " (filters as picked)";
       } else {
         const c = cs[+$("exC").value];

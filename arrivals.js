@@ -55,9 +55,10 @@ window.ARRIVALS = (function () {
             <div style="margin-top:3px">${esc(r.mfg || "")} <b>${esc(r.ref || "")}</b> — ${esc(String(r.name || "").slice(0, 70))}</div>
             <div class="mut" style="font-size:12px">${esc(r.account)}${r.account !== "Medstock" ? " #" + esc(r.listing_id) : ""} · <b style="color:${free ? "#15803d" : "#b91c1c"}">${free} available</b>${r.held ? ` (${r.held} on hold)` : ""}${r.uom ? " · " + esc(r.uom) : ""}${r.price != null ? " · $" + Number(r.price).toFixed(2) : ""}${r.exp_date && !/^2099/.test(r.exp_date) ? " · exp " + esc(r.exp_date) : ""} · came in ${esc(CRM.dshort(r.listed_on))}</div></div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">${r.conversation_id ? `<a class="btn" style="background:#25d366;border-color:#25d366;color:#fff" href="chat.html?c=${encodeURIComponent(r.conversation_id)}${r.asked_on ? "&d=" + encodeURIComponent(r.asked_on) : ""}${r.want_ref ? "&q=" + encodeURIComponent(r.want_ref) : ""}" title="Open this customer's WhatsApp conversation at the message where they asked">💬 WhatsApp chat</a>` : ""}${r.channel === "email" ? `<button class="btn" data-em="${k}" style="background:#1d4ed8;border-color:#1d4ed8;color:#fff" title="Read the customer's email and reply from your mailbox">✉️ Email · Reply</button>` : ""}<a class="btn acc" href="${invLink(r)}" title="Open it in Inventory to add it to a cart">Open in Inventory</a>${dmLink(r) ? `<a class="btn" target="_blank" rel="noopener" href="${dmLink(r)}">DotMed</a>` : ""}
-            ${r.seen ? `<button class="btn" data-arr="clear" data-k="${k}">Mark new</button>` : `<button class="btn" data-arr="seen" data-k="${k}">Got it</button>`}<button class="btn" data-arr="dismissed" data-k="${k}" title="Hide this match">Not a match</button></div></div>`; }).join("")}</div>`;
+            ${r.seen ? `<button class="btn" data-arr="clear" data-k="${k}">Mark new</button>` : `<button class="btn" data-arr="seen" data-k="${k}">Got it</button>`}<button class="btn" data-mv="${k}" title="Pass this customer request to another rep">➡️ Move to rep</button><button class="btn" data-arr="dismissed" data-k="${k}" title="Hide this match">Not a match</button></div></div>`; }).join("")}</div>`;
     }).join("");
     body.querySelectorAll("[data-em]").forEach((b) => b.onclick = (ev) => { ev.preventDefault(); const [w, l] = b.dataset.em.split("|"); const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l); if (r) emailBox(r, box); });
+    body.querySelectorAll("[data-mv]").forEach((b) => b.onclick = () => { const [w, l] = b.dataset.mv.split("|"); const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l); if (r) moveBox(r, box); });
     body.querySelectorAll("[data-arr]").forEach((b) => b.onclick = async () => {
       const [w, l] = b.dataset.k.split("|"); const st = b.dataset.arr;
       await sb.rpc("crm_arrival_mark", { p_want_id: +w, p_listing_id: l, p_state: st });
@@ -65,6 +66,39 @@ window.ARRIVALS = (function () {
       if (st === "dismissed") DATA = DATA.filter((x) => x !== r); else if (r) r.seen = st === "seen" ? "seen" : null;
       draw(box, false); badge();
     });
+  }
+  // ---------- move a customer request to another rep (owner of the request changes; the new rep is told on WhatsApp) ----------
+  let REPS = null;
+  async function moveBox(r, box) {
+    document.getElementById("mvOv")?.remove();
+    if (!REPS) { const { data } = await sb.rpc("crm_active_reps"); REPS = data || []; }
+    const others = [...new Map(DATA.filter((x) => x.want_id !== r.want_id && (x.customer_id ? x.customer_id === r.customer_id : x.customer === r.customer)).map((x) => [x.want_id, x])).values()];
+    const ov = document.createElement("div"); ov.id = "mvOv";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:60px 10px;overflow:auto";
+    ov.innerHTML = `<div style="background:#fff;border-radius:12px;width:min(460px,100%);padding:16px 18px;box-shadow:0 10px 30px #0004">
+      <h3 style="margin:0 0 4px">Move to another rep</h3>
+      <div class="mut" style="font-size:13px;margin-bottom:10px">${esc(r.customer)} asked for <b>${esc(String(r.asked || r.want_ref || "").slice(0, 60))}</b>${r.rep ? " · now with " + esc(r.rep) : ""}</div>
+      <label style="display:block;font-size:13px;font-weight:700">Give it to<select id="mvRep" style="width:100%;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:14px"><option value="">Pick a rep…</option>${REPS.filter((x) => x.name !== r.rep).map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join("")}</select></label>
+      ${others.length ? `<label style="display:flex;gap:6px;align-items:center;margin-top:10px;font-size:13px"><input type="checkbox" id="mvAll" checked style="width:auto;margin:0"> Also move ${others.length} other request${others.length === 1 ? "" : "s"} from this customer (${esc(others.slice(0, 3).map((x) => x.want_ref || x.asked).join(", "))}${others.length > 3 ? "…" : ""})</label>` : ""}
+      <label style="display:block;font-size:13px;font-weight:700;margin-top:10px">Note for them (optional)<textarea id="mvNote" rows="2" style="width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #cbd5e1;font:14px Arial,sans-serif" placeholder="e.g. She's your customer from the Miami show"></textarea></label>
+      <div class="mut" style="font-size:12px;margin-top:6px">They get a WhatsApp message and it shows up as NEW on their Today page.</div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><span id="mvMsg" class="mut" style="margin-right:auto;font-size:13px"></span><button class="btn" id="mvX">Cancel</button><button class="btn acc" id="mvGo">Move</button></div></div>`;
+    document.body.appendChild(ov);
+    const close = () => ov.remove();
+    ov.onclick = (e) => { if (e.target === ov) close(); };
+    ov.querySelector("#mvX").onclick = close;
+    ov.querySelector("#mvGo").onclick = async () => {
+      const to = +ov.querySelector("#mvRep").value, msg = ov.querySelector("#mvMsg");
+      if (!to) { msg.textContent = "Pick a rep."; return; }
+      const ids = [r.want_id, ...((ov.querySelector("#mvAll") || {}).checked ? others.map((x) => x.want_id) : [])];
+      const btn = ov.querySelector("#mvGo"); btn.disabled = true; btn.textContent = "Moving…";
+      const { data, error } = await sb.rpc("crm_want_transfer", { p_want_ids: ids, p_to_rep: to, p_note: ov.querySelector("#mvNote").value });
+      if (error || !data || !data.ok) { msg.textContent = (error && error.message) || (data && data.skipped && data.skipped.join("; ")) || (data && data.error) || "Not moved"; btn.disabled = false; btn.textContent = "Move"; return; }
+      const moved = new Set(ids.map(String)), toName = data.to;
+      if (SCOPE === "all") DATA.forEach((x) => { if (moved.has(String(x.want_id))) x.rep = toName; }); else DATA = DATA.filter((x) => !moved.has(String(x.want_id)));
+      close(); toast(`Moved ${data.moved} request${data.moved === 1 ? "" : "s"} to ${toName}` + (data.skipped && data.skipped.length ? ` · ${data.skipped.length} not moved: ${data.skipped.join("; ")}` : ""));
+      draw(box, false); badge();
+    };
   }
   // ---------- the customer's email, with a reply box (sends from the rep's own Microsoft 365 mailbox via board-actions) ----------
   const FN = "https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/board-actions";

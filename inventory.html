@@ -17,7 +17,7 @@
 <div class="ctl">
   <input id="q" type="search" placeholder="Search item, manufacturer, ref / SKU" style="min-width:260px">
   <select id="view" title="Show"><option value="stock">In stock</option><option value="sold">Sold</option><option value="deleted">Deleted</option></select>
-  <select id="src"><option value="SurgaMed">SurgaMed (DotMed)</option><option value="ShortDated Surgical">ShortDated Surgical (DotMed)</option><option value="Medstock">Medstock</option></select>
+  <select id="src"><option value="All" selected>All 3 inventories</option><option value="SurgaMed">SurgaMed (DotMed)</option><option value="ShortDated Surgical">ShortDated Surgical (DotMed)</option><option value="Medstock">Medstock</option></select>
   <button class="btn" id="fBtn" title="Filter by manufacturer, expiration, price and quantity">Filters ▾</button><span id="fDesc" class="mut" style="font-size:12px"></span>
   <label><input type="checkbox" id="nouom"> Missing UOM only</label>
   <label title="Also show results where your search only appears inside a longer REF or word (shown greyed)"><input type="checkbox" id="incp"> Include partial matches</label>
@@ -32,11 +32,11 @@
 <main id="main"><div class="empty">Loading…</div></main>
 <script src="crm-common.js?v=20261223h"></script>
 <script src="cart.js?v=20261223l"></script>
-<script src="arrivals.js?v=20261223s"></script>
+<script src="arrivals.js?v=20261224a"></script>
 <script src="assistant.js?v=20261222f"></script>
-<script src="filters.js?v=20261223g"></script>
+<script src="filters.js?v=20261224a"></script>
 <script src="cartsheet.js?v=20261223j"></script>
-<script src="export.js?v=20261223d"></script>
+<script src="export.js?v=20261224a"></script>
 <script src="upload.js?v=20261222f"></script>
 <script>
 {
@@ -45,29 +45,56 @@ const main=document.getElementById("main"); let U=null,ROWS=[],PAGE=0,DONE=false
 const S=()=>document.getElementById("src").value;
 // every word must appear in at least one of the columns
 const words=(s,cols)=>s.split(/\s+/).filter(Boolean).map(w=>`or(${cols.map(c=>`${c}.ilike.*${w}*`).join(",")})`);
-function query(){
+function query(src,pg){src=src||S();if(src==="All")src="SurgaMed";pg=pg==null?PAGE:pg;
   const s=document.getElementById("q").value.trim().replace(/[,%()*"]/g," "),ex=document.getElementById("exp").value,t=today(),nouom=document.getElementById("nouom").checked;
   let q,ors=[];
-  if(S()==="Medstock"){
+  if(src==="Medstock"){
     q=sb.from("medstock_inventory").select("id,description,manufacturer,ref,lot,exp_date,quantity,dmp,tab,location,package_type,qty_in_package,photo,dmid,first_seen",{count:"exact"}).eq("active",true);
     if(s)ors=words(s,["description","manufacturer","ref"]);
     if(nouom)ors.push('or(package_type.is.null,package_type.eq."",qty_in_package.is.null,qty_in_package.eq."",qty_in_package.eq.-)');
   }else{
-    q=sb.from("crm_inventory_listings").select("id,name,mfg,model,sku,exp_date,quantity,price,url,condition,updated_at,uom,listed_on,listed_est",{count:"exact"}).eq("account",S()).eq("in_stock",true).eq("status","running");
+    q=sb.from("crm_inventory_listings").select("id,name,mfg,model,sku,exp_date,quantity,price,url,condition,updated_at,uom,listed_on,listed_est",{count:"exact"}).eq("account",src).eq("in_stock",true).eq("status","running");
     if(s)ors=words(s,["name","mfg","model","sku"]);
     if(nouom)ors.push('or(uom.is.null,uom.eq."")');
   }
   if(ors.length)q=q.or(`and(${ors.join(",")})`);
-  q=FILT.apply(q,S());
+  q=FILT.apply(q,src,S());
   if(ex==="90")q=q.gte("exp_date",t).lte("exp_date",addDays(t,90));
   if(ex==="in")q=q.gte("exp_date",t);
   // upload date: DotMed = date in the SKU (YYMMDD…), else when the listing first appeared; Medstock = first seen
-  const ms=S()==="Medstock",col=ms?"first_seen":"listed_on",age=document.getElementById("age").value,so=document.getElementById("sort").value;
+  const ms=src==="Medstock",col=ms?"first_seen":"listed_on",age=document.getElementById("age").value,so=document.getElementById("sort").value;
   if(age){const d=new Date();d.setDate(d.getDate()-(+age));const ymd=d.toLocaleDateString("en-CA");q=ms?q.gte(col,ymd+"T00:00:00"):q.gte(col,ymd);}
-  if(so==="mfg"){const m=ms?"manufacturer":"mfg",r=ms?"ref":"model";q=q.order(m,{ascending:true,nullsFirst:false}).order(r,{ascending:true,nullsFirst:false});if(!ms)q=q.order("sku",{ascending:true,nullsFirst:false});return q.order("exp_date",{ascending:true,nullsFirst:false}).order("id",{ascending:true}).range(PAGE*N,PAGE*N+N-1);}
-  if(so==="new"||so==="old"){q=q.order(col,{ascending:so==="old",nullsFirst:false});if(!ms)q=q.order("id",{ascending:so==="old"});return q.range(PAGE*N,PAGE*N+N-1);}
-  return q.order("exp_date",{ascending:ex==="90",nullsFirst:false}).range(PAGE*N,PAGE*N+N-1);
+  if(so==="mfg"){const m=ms?"manufacturer":"mfg",r=ms?"ref":"model";q=q.order(m,{ascending:true,nullsFirst:false}).order(r,{ascending:true,nullsFirst:false});if(!ms)q=q.order("sku",{ascending:true,nullsFirst:false});return q.order("exp_date",{ascending:true,nullsFirst:false}).order("id",{ascending:true}).range(pg*N,pg*N+N-1);}
+  if(so==="new"||so==="old"){q=q.order(col,{ascending:so==="old",nullsFirst:false});if(!ms)q=q.order("id",{ascending:so==="old"});return q.range(pg*N,pg*N+N-1);}
+  return q.order("exp_date",{ascending:ex==="90",nullsFirst:false}).range(pg*N,pg*N+N-1);
 }
+
+// ---------- All 3 inventories: each source is paged on its own and merged in the chosen sort order ----------
+const ALL_SRCS=["SurgaMed","ShortDated Surgical","Medstock"],SRC_SHORT={"SurgaMed":"SurgaMed","ShortDated Surgical":"ShortDated","Medstock":"Medstock"};
+const ALLM=()=>S()==="All";
+function mapRow(r,src){const x=(src==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",listed:r.first_seen?String(r.first_seen).slice(0,10):"",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",listed:r.listed_on||"",listedEst:!!r.listed_est,uom:uomFmt(r.uom),account:src,photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",dmUrl:/^https:\/\/www\.dotmed\.com\/listing\//i.test(r.url||"")?r.url:"",dm:String(r.id)});x.src=src;if(ALLM())x.extra=[SRC_SHORT[src],x.extra].filter(Boolean).join(" · ");return x;}
+function cv(a,b,desc){const an=a==null||a==="",bn=b==null||b==="";if(an||bn)return an&&bn?0:an?1:-1;const c=typeof a==="number"&&typeof b==="number"?a-b:String(a).localeCompare(String(b),"en",{sensitivity:"base"});return desc?-c:c;}
+function cmpRow(a,b){
+  const so=document.getElementById("sort").value;
+  if(V()!=="stock")return cv(a.date,b.date,so!=="old")||cv(String(a.id),String(b.id),so!=="old");
+  if(so==="mfg")return cv(a.mfg,b.mfg)||cv(a.ref,b.ref)||cv(a.exp,b.exp)||cv(a.src,b.src)||cv(String(a.id),String(b.id));
+  if(so==="new"||so==="old")return cv(a.listed,b.listed,so==="new")||cv(String(a.id),String(b.id),so==="new");
+  return cv(a.exp,b.exp,document.getElementById("exp").value!=="90");
+}
+let MG=null;
+function newMerger(srcs,fetch){return{srcs:srcs.map(s=>({s,buf:[],page:0,done:false,count:0,meta:null})),fetch,busy:false};}
+async function mergeNext(mg){
+  const out=[];
+  for(let g=0;g<10;g++){
+    await Promise.all(mg.srcs.filter(x=>!x.done&&x.buf.length<N/2).map(async x=>{const r=await mg.fetch(x.s,x.page);if(r.error)throw r.error;x.page++;x.buf.push(...r.rows);x.done=r.rows.length<N;x.count=r.count;x.meta=r.meta;}));
+    let bound=null;for(const x of mg.srcs){if(x.done)continue;const last=x.buf[x.buf.length-1];if(last&&(bound===null||cmpRow(last,bound)<0))bound=last;}
+    const pool=[];for(const x of mg.srcs){const keep=[];for(const r of x.buf)(bound===null||cmpRow(r,bound)<=0?pool:keep).push(r);x.buf=keep;}
+    pool.sort(cmpRow);out.push(...pool);
+    if(out.length>=N||mg.srcs.every(x=>x.done&&!x.buf.length))break;
+  }
+  return out;
+}
+const mgDone=mg=>mg.srcs.every(x=>x.done&&!x.buf.length);
 // Search: exact matches in white; partial matches (the words only appear inside a longer number/word) greyed, below, hidden unless asked for
 let SHOWP=false;try{SHOWP=localStorage.getItem("inv.partial")==="1";}catch(e){}
 const nrm=x=>String(x||"").toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -103,20 +130,33 @@ function viewUI(){
   for(const o of document.getElementById("age").options)o.text=word+": "+o.text.replace(/^[^:]+:\s*/,"");
 }
 let GONE=null;
+function goneRow(r,src){return({gone:V(),id:r.listing_id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,sku:r.sku,exp:r.exp_date,uom:uomFmt(r.uom),account:src,dm:String(r.listing_id),
+    photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",date:r.event_date,approx:!!r.date_approx||r.source==="Marked sold on DotMed",
+    qty:V()==="sold"?r.qty:r.quantity,price:V()==="sold"?r.price_each:r.price,line:r.line_total,listedPrice:!!r.price_listed,customer:r.customer,email:r.customer_email,rep:r.rep,source:r.source,
+    reason:REASON[r.status]||r.status||"",by:[r.requested_by,r.via].filter(Boolean).join(" · "),note:r.note,stillListed:!!r.in_stock});}
 let LOADN=0;
 async function loadGone(reset){
   histRun++; const my=++LOADN;
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
   if(S()==="Medstock"){main.innerHTML='<div class="empty">Sold and Deleted are for the DotMed accounts (SurgaMed and ShortDated Surgical).</div>';document.getElementById("sum").textContent="";return;}
   const age=document.getElementById("age").value;let since=null;if(age){const d=new Date();d.setDate(d.getDate()-(+age));since=d.toLocaleDateString("en-CA");}
+  if(ALLM()){
+    const mode=V();
+    if(reset||!MG||MG.kind!==mode){MG=newMerger(["SurgaMed","ShortDated Surgical"],async(src,pg)=>{const {data,error}=await sb.rpc("crm_inventory_gone",{p_mode:mode,p_account:src,p_since:since,p_q:document.getElementById("q").value.trim(),p_sort:document.getElementById("sort").value==="old"?"old":"new",p_offset:pg*N,p_limit:N});
+      return{error:error||(!data?new Error("Not available"):null),rows:((data&&data.rows)||[]).map(r=>goneRow(r,src)),count:data?Number(data.count||0):0,meta:data};});MG.kind=mode;}
+    const mg=MG;if(mg.busy)return;mg.busy=true;let rows;
+    try{rows=await mergeNext(mg);}catch(e){mg.busy=false;if(my===LOADN)main.innerHTML=`<div class="empty">${esc(e.message||String(e))}</div>`;return;}
+    mg.busy=false;if(my!==LOADN||V()==="stock"||mg!==MG)return;
+    ROWS=ROWS.concat(rows);await fillPhotos();DONE=mgDone(mg);PAGE++;
+    const M=k=>mg.srcs.reduce((t,x)=>t+Number((x.meta||{})[k]||0),0);
+    document.getElementById("sum").textContent=mode==="sold"?`${M("count").toLocaleString()} sales · ${M("units").toLocaleString()} units · ${money(M("total"))} recorded (SurgaMed + ShortDated)`:`${M("count").toLocaleString()} deleted (SurgaMed + ShortDated)`;
+    renderGone();return;
+  }
   const {data,error}=await sb.rpc("crm_inventory_gone",{p_mode:V(),p_account:S(),p_since:since,p_q:document.getElementById("q").value.trim(),p_sort:document.getElementById("sort").value==="old"?"old":"new",p_offset:PAGE*N,p_limit:N});
   if(my!==LOADN||V()==="stock")return; // you switched views while this was loading
   if(error||!data){main.innerHTML=`<div class="empty">${esc(error?error.message:"Not available")}</div>`;return;}
   GONE=data;
-  ROWS=ROWS.concat((data.rows||[]).map(r=>({gone:V(),id:r.listing_id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,sku:r.sku,exp:r.exp_date,uom:uomFmt(r.uom),account:S(),dm:String(r.listing_id),
-    photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",date:r.event_date,approx:!!r.date_approx||r.source==="Marked sold on DotMed",
-    qty:V()==="sold"?r.qty:r.quantity,price:V()==="sold"?r.price_each:r.price,line:r.line_total,listedPrice:!!r.price_listed,customer:r.customer,email:r.customer_email,rep:r.rep,source:r.source,
-    reason:REASON[r.status]||r.status||"",by:[r.requested_by,r.via].filter(Boolean).join(" · "),note:r.note,stillListed:!!r.in_stock})));
+  ROWS=ROWS.concat((data.rows||[]).map(r=>goneRow(r,S())));
   await fillPhotos();
   DONE=(data.rows||[]).length<N;PAGE++;
   document.getElementById("sum").textContent=V()==="sold"?`${Number(data.count).toLocaleString()} sales · ${Number(data.units).toLocaleString()} units · ${money(data.total)} recorded`:`${Number(data.count).toLocaleString()} deleted`;
@@ -136,8 +176,17 @@ async function load(reset){
   viewUI(); if(V()!=="stock")return loadGone(reset);
   const my=++LOADN;
   if(reset){PAGE=0;ROWS=[];DONE=false;main.innerHTML='<div class="empty">Loading…</div>';}
+  if(ALLM()){
+    if(reset||!MG||MG.kind!=="stock"){MG=newMerger(ALL_SRCS,async(src,pg)=>{const {data,error,count}=await query(src,pg);return{error,rows:(data||[]).map(r=>mapRow(r,src)),count};});MG.kind="stock";}
+    const mg=MG;if(mg.busy)return;mg.busy=true;let rows;
+    try{rows=await mergeNext(mg);}catch(e){mg.busy=false;if(my===LOADN)main.innerHTML=`<div class="empty">${esc(e.message||String(e))}</div>`;return;}
+    mg.busy=false;if(my!==LOADN||V()!=="stock"||mg!==MG)return;
+    ROWS=ROWS.concat(rows);await fillPhotos();await fillHolds();if(my!==LOADN||V()!=="stock")return;setTimeout(fillHist,0);
+    DONE=mgDone(mg);PAGE++;const tot=mg.srcs.reduce((t,x)=>t+(x.count||0),0);
+    document.getElementById("sum").textContent=`${tot.toLocaleString()} in stock (`+mg.srcs.map(x=>SRC_SHORT[x.s]+" "+(x.count||0).toLocaleString()).join(" · ")+")";render();return;
+  }
   const {data,error,count}=await query(); if(my!==LOADN||V()!=="stock")return; if(error){main.innerHTML=`<div class="empty">${esc(error.message)}</div>`;return;}
-  ROWS=ROWS.concat((data||[]).map(r=>S()==="Medstock"?{id:r.id,name:r.description,mfg:r.manufacturer,ref:r.ref,lot:r.lot,exp:r.exp_date,qty:r.quantity,price:r.dmp,extra:[r.tab,r.location].filter(Boolean).join(" · "),uom:uomFmt([r.package_type,r.qty_in_package].filter(x=>x&&String(x).trim()).join("/")),uomPartial:!r.qty_in_package||String(r.qty_in_package).trim()==="-",listed:r.first_seen?String(r.first_seen).slice(0,10):"",photo:/^https:\/\//.test(r.photo||"")?r.photo:"",dm:/^\d{5,9}$/.test(String(r.dmid||""))?String(r.dmid):""}:{id:r.id,name:r.name,mfg:r.mfg,ref:r.model||r.sku,exp:r.exp_date,qty:r.quantity,price:r.price,url:r.url,extra:r.condition||"",listed:r.listed_on||"",listedEst:!!r.listed_est,uom:uomFmt(r.uom),account:S(),photo:/^https:\/\//.test(r.url||"")&&!/dotmed\.com\/listing/i.test(r.url)?r.url:"",dmUrl:/^https:\/\/www\.dotmed\.com\/listing\//i.test(r.url||"")?r.url:"",dm:String(r.id)}));
+  ROWS=ROWS.concat((data||[]).map(r=>mapRow(r,S())));
   await fillPhotos(); await fillHolds(); if(my!==LOADN||V()!=="stock")return; setTimeout(fillHist,0);
   DONE=(data||[]).length<N;PAGE++;document.getElementById("sum").textContent=`${(count??ROWS.length).toLocaleString()} in stock`;render();
 }
@@ -215,11 +264,11 @@ async function buyers(r){
 }
 main.addEventListener("click",e=>{const tg=e.target.closest("[data-togglep]");if(tg)return setShowP(!SHOWP);const pr=e.target.closest("tr.partial");if(pr){const r=ROWS[+pr.dataset.i];if(r)r.reveal=true;pr.classList.remove("partial");pr.removeAttribute("title");}const hh=e.target.closest("[data-hist]");if(hh)return priceHistory(ROWS[+hh.dataset.hist]);const im=e.target.closest("[data-big]");if(im)return bigPhoto(ROWS[+im.dataset.big]);const a=e.target.closest("[data-add]");if(a)return CART.add(ROWS[+a.dataset.add]);const b=e.target.closest("[data-buyers]");if(b)buyers(ROWS[+b.dataset.buyers]);});
 let tm;document.getElementById("q").oninput=()=>{clearTimeout(tm);tm=setTimeout(()=>load(true),350);};
-document.getElementById("src").onchange=()=>load(true);document.getElementById("fBtn").onclick=e=>FILT.open(e.currentTarget,S());FILT.onChange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();document.getElementById("exBtn").onclick=()=>EXPORT.open();document.getElementById("csBtn").onclick=()=>CARTSHEET.open();window.INVQ=()=>query();window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
+document.getElementById("src").onchange=()=>load(true);document.getElementById("fBtn").onclick=e=>FILT.open(e.currentTarget,S());FILT.onChange=()=>load(true);document.getElementById("upBtn").onclick=()=>UPLOAD.open();document.getElementById("exBtn").onclick=()=>EXPORT.open();document.getElementById("csBtn").onclick=()=>CARTSHEET.open();window.INVQ=(src)=>query(src);window.addEventListener("crm-refresh",()=>setTimeout(()=>load(true),1500));document.getElementById("nouom").onchange=()=>load(true);document.getElementById("exp").onchange=()=>load(true);document.getElementById("sort").onchange=()=>load(true);document.getElementById("view").onchange=()=>load(true);document.getElementById("incp").checked=SHOWP;document.getElementById("incp").onchange=e=>setShowP(e.target.checked);document.getElementById("age").onchange=()=>load(true);
 (async()=>{U=await CRM.start(main);if(!U)return;
   // links from Today ("Open in Inventory"): inventory.html?q=REF&src=ACCOUNT
   const P=new URLSearchParams(location.search);if(P.get("q"))document.getElementById("q").value=P.get("q");
-  const srcMap={"SurgaMed":"SurgaMed","ShortDated Surgical":"ShortDated Surgical","Medstock":"Medstock"};if(P.get("src")&&srcMap[P.get("src")]){const sel=document.getElementById("src");if([...sel.options].some(o=>o.value===srcMap[P.get("src")]))sel.value=srcMap[P.get("src")];}
+  const srcMap={"All":"All","SurgaMed":"SurgaMed","ShortDated Surgical":"ShortDated Surgical","Medstock":"Medstock"};if(P.get("src")&&srcMap[P.get("src")]){const sel=document.getElementById("src");if([...sel.options].some(o=>o.value===srcMap[P.get("src")]))sel.value=srcMap[P.get("src")];}
   await load(true);})();
 }
 </script><script>window.__SMFEAT="inventory"</script><script defer src="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/usage-ping?js=1"></script><script src="subgate.js?v=2"></script>

@@ -14,9 +14,9 @@ window.FILT = (function () {
     const m = F.src === src ? F.mfgs.length : 0;
     return (m ? 1 : 0) + (F.expFrom || F.expTo ? 1 : 0) + (F.priceMin !== "" || F.priceMax !== "" ? 1 : 0) + (F.qtyMin !== "" ? 1 : 0);
   }
-  function apply(q, src) {
+  function apply(q, src, view) {
     const c = cols(src);
-    if (F.src === src && F.mfgs.length) {
+    if (F.src === (view || src) && F.mfgs.length) {
       const vals = F.mfgs.flatMap((m) => m.variants || []), none = F.mfgs.some((m) => m.none);
       if (none) q = q.or([vals.length ? `${c.mfg}.in.(${vals.map(quote).join(",")})` : null, `${c.mfg}.is.null`, `${c.mfg}.eq.""`].filter(Boolean).join(","));
       else q = q.filter(c.mfg, "in", "(" + vals.map(quote).join(",") + ")");
@@ -39,6 +39,12 @@ window.FILT = (function () {
   }
   async function mfgList(src) {
     if (MF[src]) return MF[src];
+    if (src === "All") { // all 3 inventories: one list, same manufacturer names added together
+      const parts = await Promise.all(["SurgaMed", "ShortDated Surgical", "Medstock"].map(mfgList)), m = new Map();
+      for (const l of parts) for (const x of l) { const k = x.label.toUpperCase(), y = m.get(k) || { label: x.label, n: 0, units: 0, variants: [], none: !!x.none };
+        y.n += x.n || 0; y.units += Number(x.units || 0); y.variants = [...new Set([...y.variants, ...(x.variants || [])])]; y.none = y.none || !!x.none; m.set(k, y); }
+      return (MF[src] = [...m.values()].sort((a, b) => (a.none - b.none) || a.label.localeCompare(b.label, "en", { sensitivity: "base" })));
+    }
     const { data, error } = await sb.rpc("crm_inventory_mfgs", { p_src: src });
     if (error) throw new Error(error.message);
     return (MF[src] = (data || []).slice().sort((a, b) => (a.none - b.none) || a.label.localeCompare(b.label, "en", { sensitivity: "base" })));
@@ -51,7 +57,7 @@ window.FILT = (function () {
     const p = document.createElement("div"); p.id = "fPanel";
     p.style.cssText = "position:absolute;z-index:60;background:#fff;border:1px solid var(--line,#e2e8f0);border-radius:12px;box-shadow:0 12px 32px rgba(15,23,42,.18);padding:14px;width:min(420px,calc(100vw - 20px))";
     const r = btn.getBoundingClientRect(); p.style.top = (window.scrollY + r.bottom + 6) + "px"; p.style.left = Math.max(10, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - 440)) + "px";
-    p.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Filters</b><span class="mut" style="font-size:12px">${esc(src)} · in stock</span></div>
+    p.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>Filters</b><span class="mut" style="font-size:12px">${esc(src === "All" ? "All 3 inventories" : src)} · in stock</span></div>
       <div style="font-weight:700;font-size:12px;margin:6px 0 4px">Manufacturer <span class="mut" style="font-weight:400">(A–Z · listings in stock · units)</span></div>
       <input id="fMq" type="search" placeholder="Find a manufacturer…" style="width:100%">
       <div id="fMsel" style="display:flex;flex-wrap:wrap;gap:4px;margin:6px 0"></div>
