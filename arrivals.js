@@ -7,7 +7,7 @@ window.ARRIVALS = (function () {
   let HIDE = new Set(); try { HIDE = new Set(JSON.parse(localStorage.getItem("arr.hide") || "[]")); } catch (_e) { }
   const shown = (r) => !HIDE.has(r.account);
   let MODE = "both", COLL = new Set();
-  try { SCOPE = localStorage.getItem("arr.scope") || "mine"; DAYS = +(localStorage.getItem("arr.days") || 14); MODE = localStorage.getItem("arr.mode") || "both"; COLL = new Set(JSON.parse(localStorage.getItem("arr.coll") || "[]")); } catch (_e) { }
+  try { DAYS = +(localStorage.getItem("arr.days") || 14); MODE = localStorage.getItem("arr.mode") || "both"; COLL = new Set(JSON.parse(localStorage.getItem("arr.coll") || "[]")); } catch (_e) { }
   const saveColl = () => { try { localStorage.setItem("arr.coll", JSON.stringify([...COLL].slice(-500))); } catch (_e) { } };
   const invLink = (r) => `inventory.html?q=${encodeURIComponent(r.ref || "")}&src=${encodeURIComponent(r.account)}`;
   const dmLink = (r) => r.account === "Medstock" ? "" : `https://www.dotmed.com/listing/${encodeURIComponent(r.listing_id)}`;
@@ -33,7 +33,7 @@ window.ARRIVALS = (function () {
     const box = typeof sel === "string" ? document.querySelector(sel) : sel; if (!box) return; css();
     box.innerHTML = `<div class="box" style="border:2px solid #16a34a33"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">🆕 New in stock for your customers' requests <small id="arrSum"></small>
       <span style="margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:400">
-        <select id="arrScope" style="display:none"><option value="mine">My customers</option><option value="all">Everyone's</option></select>
+        <select id="arrScope" style="display:none" title="Show only your customers' requests, or every rep's"><option value="mine">My customers</option><option value="all">Everyone's (all reps)</option></select>
         <span id="arrSrc" style="display:inline-flex;gap:4px;align-items:center" title="Which inventories to show matches from">${SRCS.map(([v, l]) => `<label style="display:inline-flex;gap:3px;align-items:center;padding:3px 8px;border:1px solid #cbd5e1;border-radius:999px;cursor:pointer;width:auto;white-space:nowrap"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"} style="width:auto;margin:0"> ${l} <b data-srcn="${v}" style="font-weight:700"></b></label>`).join("")}</span>
         <select id="arrMode" title="Which matches to show"><option value="both">New arrivals + new requests</option><option value="new">Only stock that just came in</option><option value="stock">Everything in stock (by request date)</option></select>
         <select id="arrDays"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="3650">All time</option></select>
@@ -45,8 +45,8 @@ window.ARRIVALS = (function () {
     sc.value = SCOPE; dy.value = String(DAYS);
     md.onchange = () => { MODE = md.value; try { localStorage.setItem("arr.mode", MODE); } catch (_e) { } draw(box, true); };
     box.querySelector("#arrColl").onclick = () => { const keys = [...box.querySelectorAll("[data-ck]")].map((e) => e.dataset.ck); const allColl = keys.length && keys.every((k) => COLL.has(k)); keys.forEach((k) => allColl ? COLL.delete(k) : COLL.add(k)); saveColl(); draw(box, false); };
-    sb.rpc("crm_can_see_all").then(({ data }) => { if (data) sc.style.display = ""; else if (SCOPE === "all") { SCOPE = "mine"; sc.value = "mine"; draw(box, true); } });
-    sc.onchange = () => { SCOPE = sc.value; try { localStorage.setItem("arr.scope", SCOPE); } catch (_e) { } draw(box, true); };
+    sc.style.display = ""; // every rep can switch to Everyone's; the default stays My customers
+    sc.onchange = () => { SCOPE = sc.value; draw(box, true); }; // not remembered: every visit starts on My customers
     box.querySelectorAll("[data-src]").forEach((c) => c.onchange = () => { if (c.checked) HIDE.delete(c.dataset.src); else HIDE.add(c.dataset.src); try { localStorage.setItem("arr.hide", JSON.stringify([...HIDE])); } catch (_e) { } draw(box, false); badge(); });
     dy.onchange = () => { DAYS = +dy.value; try { localStorage.setItem("arr.days", DAYS); } catch (_e) { } draw(box, true); };
     box.querySelector("#arrAll").onclick = async () => { const un = DATA.filter((r) => !r.seen && shown(r)); for (const r of un) await sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "seen" }); toast(un.length + " marked seen"); draw(box, true); badge(); };
