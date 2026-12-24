@@ -3,6 +3,9 @@
 window.ARRIVALS = (function () {
   const { sb, esc, toast } = CRM;
   let SCOPE = "mine", DAYS = 14, DATA = [];
+  const SRCS = [["SurgaMed", "SurgaMed"], ["ShortDated Surgical", "ShortDated"], ["Medstock", "Medstock"]];
+  let HIDE = new Set(); try { HIDE = new Set(JSON.parse(localStorage.getItem("arr.hide") || "[]")); } catch (_e) { }
+  const shown = (r) => !HIDE.has(r.account);
   try { SCOPE = localStorage.getItem("arr.scope") || "mine"; DAYS = +(localStorage.getItem("arr.days") || 14); } catch (_e) { }
   const invLink = (r) => `inventory.html?q=${encodeURIComponent(r.ref || "")}&src=${encodeURIComponent(r.account)}`;
   const dmLink = (r) => r.account === "Medstock" ? "" : `https://www.dotmed.com/listing/${encodeURIComponent(r.listing_id)}`;
@@ -26,24 +29,28 @@ window.ARRIVALS = (function () {
     box.innerHTML = `<div class="box" style="border:2px solid #16a34a33"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">🆕 New in stock for your customers' requests <small id="arrSum"></small>
       <span style="margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:400">
         <select id="arrScope" style="display:none"><option value="mine">My customers</option><option value="all">Everyone's</option></select>
+        <span id="arrSrc" style="display:inline-flex;gap:4px;align-items:center" title="Which inventories to show matches from">${SRCS.map(([v, l]) => `<label style="display:inline-flex;gap:3px;align-items:center;padding:3px 8px;border:1px solid #cbd5e1;border-radius:999px;cursor:pointer;width:auto;white-space:nowrap"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"} style="width:auto;margin:0"> ${l}</label>`).join("")}</span>
         <select id="arrDays"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select>
         <button class="btn" id="arrAll" title="Mark everything here as seen">Mark all seen</button></span></h2><div id="arrBody" class="mut">Loading…</div></div>`;
     const sc = box.querySelector("#arrScope"), dy = box.querySelector("#arrDays");
     sc.value = SCOPE; dy.value = String(DAYS);
     sb.rpc("crm_can_see_all").then(({ data }) => { if (data) sc.style.display = ""; else if (SCOPE === "all") { SCOPE = "mine"; sc.value = "mine"; draw(box, true); } });
     sc.onchange = () => { SCOPE = sc.value; try { localStorage.setItem("arr.scope", SCOPE); } catch (_e) { } draw(box, true); };
+    box.querySelectorAll("[data-src]").forEach((c) => c.onchange = () => { if (c.checked) HIDE.delete(c.dataset.src); else HIDE.add(c.dataset.src); try { localStorage.setItem("arr.hide", JSON.stringify([...HIDE])); } catch (_e) { } draw(box, false); badge(); });
     dy.onchange = () => { DAYS = +dy.value; try { localStorage.setItem("arr.days", DAYS); } catch (_e) { } draw(box, true); };
-    box.querySelector("#arrAll").onclick = async () => { const un = DATA.filter((r) => !r.seen); for (const r of un) await sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "seen" }); toast(un.length + " marked seen"); draw(box, true); badge(); };
+    box.querySelector("#arrAll").onclick = async () => { const un = DATA.filter((r) => !r.seen && shown(r)); for (const r of un) await sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "seen" }); toast(un.length + " marked seen"); draw(box, true); badge(); };
     draw(box, true);
   }
   async function draw(box, reload) {
     const body = box.querySelector("#arrBody");
     if (reload) { body.innerHTML = '<div class="mut">Loading…</div>'; try { await load(); } catch (e) { body.innerHTML = `<div class="mut">${esc(e.message)}</div>`; return; } }
-    const fresh = DATA.filter((r) => !r.seen).length;
-    box.querySelector("#arrSum").textContent = DATA.length ? `${fresh} new · ${DATA.length} match${DATA.length === 1 ? "" : "es"}` : "";
+    const ROWSV = DATA.filter(shown), hid = DATA.length - ROWSV.length;
+    const fresh = ROWSV.filter((r) => !r.seen).length;
+    box.querySelector("#arrSum").textContent = ROWSV.length || hid ? `${fresh} new · ${ROWSV.length} match${ROWSV.length === 1 ? "" : "es"}${hid ? ` · ${hid} hidden by the inventory filter` : ""}` : "";
+    if (!ROWSV.length && hid) { body.innerHTML = `<div class="empty">All ${hid} match${hid === 1 ? " is" : "es are"} from inventories you've unticked above.</div>`; return; }
     if (!DATA.length) { body.innerHTML = `<div class="empty">Nothing new for ${SCOPE === "all" ? "anyone's" : "your"} customers' requests in this period. When stock comes in that matches a Ref # a customer asked about, it shows up here.</div>`; return; }
     const groups = new Map();
-    for (const r of DATA) { const k = (r.customer_id || "x") + "|" + r.customer; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
+    for (const r of ROWSV) { const k = (r.customer_id || "x") + "|" + r.customer; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
     const sorted = [...groups.values()].sort((a, b) => (b.some((r) => !r.seen) - a.some((r) => !r.seen)) || String(b[0].listed_on).localeCompare(String(a[0].listed_on)));
     body.innerHTML = sorted.map((rows) => {
       const c = rows[0];
@@ -172,7 +179,7 @@ window.ARRIVALS = (function () {
   async function badge() {
     try {
       const { data } = await sb.rpc("crm_new_arrivals", { p_days: 14, p_scope: "mine" });
-      const n = (data || []).filter((r) => !r.seen).length;
+      const n = (data || []).filter((r) => !r.seen && shown(r)).length;
       document.querySelectorAll('a[href="today.html"],a[href$="/today.html"]').forEach((a) => {
         let s = a.querySelector(".arrbadge"); if (!n) { if (s) s.remove(); return; }
         if (!s) { s = document.createElement("span"); s.className = "arrbadge"; s.style.cssText = "background:#16a34a;color:#fff;border-radius:10px;padding:0 6px;margin-left:5px;font-size:11px;font-weight:800"; a.appendChild(s); }
