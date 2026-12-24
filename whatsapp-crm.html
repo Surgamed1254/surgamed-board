@@ -919,7 +919,7 @@ async function boot(){
   SB=supabase.createClient(SB_URL,SB_KEY); setMode(true);
   const { data:{ session } }=await SB.auth.getSession();
   if(!session){ showGate(`<h2>SurgaMed CRM — Managers only</h2><p class="who">Sign in with your SurgaMed Microsoft account.</p><p><button class="btn" id="si2">Sign in with Microsoft</button></p><p class="who">Or open <a href="?demo=1">demo mode</a>.</p>`);
-    $("si2").addEventListener("click",()=>SB.auth.signInWithOAuth({provider:"azure",options:{redirectTo:location.href}})); return; }
+    $("si2").addEventListener("click",()=>SB.auth.signInWithOAuth({provider:"azure",options:{scopes:"openid profile email",redirectTo:location.origin+location.pathname}}) /* 12/24/26: the email scope was missing here, so Microsoft returned no email and sign-in failed for anyone who had not signed in on another page first (Jay) */); return; }
   const email=(session.user.email||"").toLowerCase(); STATE.email=email; $("who").textContent=email;
   const repScope=(__SGFULL&&email==="orders@surgamed.com")?null:(REPS[email]||null); STATE.repScope=repScope; window.__SMREP=repScope||email;
   if(!MANAGERS.includes(email) && !repScope){ showGate(`<h2>Access needed</h2><p class="who">${esc(email)} doesn't have access. Ask an admin.</p>`); return; }
