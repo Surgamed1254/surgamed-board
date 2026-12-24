@@ -29,7 +29,7 @@ window.ARRIVALS = (function () {
     box.innerHTML = `<div class="box" style="border:2px solid #16a34a33"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">🆕 New in stock for your customers' requests <small id="arrSum"></small>
       <span style="margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:400">
         <select id="arrScope" style="display:none"><option value="mine">My customers</option><option value="all">Everyone's</option></select>
-        <span id="arrSrc" style="display:inline-flex;gap:4px;align-items:center" title="Which inventories to show matches from">${SRCS.map(([v, l]) => `<label style="display:inline-flex;gap:3px;align-items:center;padding:3px 8px;border:1px solid #cbd5e1;border-radius:999px;cursor:pointer;width:auto;white-space:nowrap"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"} style="width:auto;margin:0"> ${l}</label>`).join("")}</span>
+        <span id="arrSrc" style="display:inline-flex;gap:4px;align-items:center" title="Which inventories to show matches from">${SRCS.map(([v, l]) => `<label style="display:inline-flex;gap:3px;align-items:center;padding:3px 8px;border:1px solid #cbd5e1;border-radius:999px;cursor:pointer;width:auto;white-space:nowrap"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"} style="width:auto;margin:0"> ${l} <b data-srcn="${v}" style="font-weight:700"></b></label>`).join("")}</span>
         <select id="arrDays"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select>
         <button class="btn" id="arrAll" title="Mark everything here as seen">Mark all seen</button></span></h2><div id="arrBody" class="mut">Loading…</div></div>`;
     const sc = box.querySelector("#arrScope"), dy = box.querySelector("#arrDays");
@@ -45,13 +45,17 @@ window.ARRIVALS = (function () {
     const body = box.querySelector("#arrBody");
     if (reload) { body.innerHTML = '<div class="mut">Loading…</div>'; try { await load(); } catch (e) { body.innerHTML = `<div class="mut">${esc(e.message)}</div>`; return; } }
     const ROWSV = DATA.filter(shown), hid = DATA.length - ROWSV.length;
+    box.querySelectorAll("[data-srcn]").forEach((el) => { const n = DATA.filter((r) => r.account === el.dataset.srcn).length; el.textContent = n ? "(" + n + ")" : "(0)"; });
     const fresh = ROWSV.filter((r) => !r.seen).length;
     box.querySelector("#arrSum").textContent = ROWSV.length || hid ? `${fresh} new · ${ROWSV.length} match${ROWSV.length === 1 ? "" : "es"}${hid ? ` · ${hid} hidden by the inventory filter` : ""}` : "";
     if (!ROWSV.length && hid) { body.innerHTML = `<div class="empty">All ${hid} match${hid === 1 ? " is" : "es are"} from inventories you've unticked above.</div>`; return; }
     if (!DATA.length) { body.innerHTML = `<div class="empty">Nothing new for ${SCOPE === "all" ? "anyone's" : "your"} customers' requests in this period. When stock comes in that matches a Ref # a customer asked about, it shows up here.</div>`; return; }
     const groups = new Map();
     for (const r of ROWSV) { const k = (r.customer_id || "x") + "|" + r.customer; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
-    const sorted = [...groups.values()].sort((a, b) => (b.some((r) => !r.seen) - a.some((r) => !r.seen)) || String(b[0].listed_on).localeCompare(String(a[0].listed_on)));
+    const dm = (r) => r.account !== "Medstock" ? 1 : 0;
+    for (const g of groups.values()) g.sort((a, b) => (dm(b) - dm(a)) || String(b.listed_on).localeCompare(String(a.listed_on)));
+    const newest = (g) => g.reduce((m, r) => (String(r.listed_on) > m ? String(r.listed_on) : m), "");
+    const sorted = [...groups.values()].sort((a, b) => (b.some((r) => !r.seen) - a.some((r) => !r.seen)) || (b.some(dm) - a.some(dm)) || newest(b).localeCompare(newest(a)));
     body.innerHTML = sorted.map((rows) => {
       const c = rows[0];
       return `<div style="border-top:1px solid var(--line,#e2e8f0);padding:10px 0">
