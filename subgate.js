@@ -1,4 +1,5 @@
-/* subgate.js v6 (owner can delete a board user)
+/* subgate.js v7 (access levels for people on their own Microsoft login, e.g. a partner; user options are a drop-down)
+   subgate.js v6 (owner can delete a board user)
    subgate.js v5 (look-up only access: lead board only AND read-only; writes are blocked in the page and by the database)
    subgate.js v4 (per-user access level: "lead board only" users are kept on leads.html)
    subgate.js v3 (Board users opens from the lead board More menu, Meir only; signed-in-user bar moved to the bottom right)
@@ -14,8 +15,9 @@
   var SB_KEY="sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
   var OWNER="mweinreb@surgamed.com";
   var TK="sg_sub_token", NM="sg_sub_name", FL="sg_sub_full", SC="sg_sub_scope";
-  function scopeNow(){ try{ return (subTok()&&(localStorage.getItem(SC)||sessionStorage.getItem(SC)))||""; }catch(e){ return ""; } }
-  window.__sgReadOnly=function(){ try{ var s=sess(); return !!(s&&/^orders@/.test(s.email)&&scopeNow()==="lookup"); }catch(e){ return false; } };
+  function ownScope(){ try{ var s=sess(); return (s&&localStorage.getItem("sg_own_scope:"+s.email))||""; }catch(e){ return ""; } }
+  function scopeNow(){ try{ var o=ownScope(); if(o) return o; return (subTok()&&(localStorage.getItem(SC)||sessionStorage.getItem(SC)))||""; }catch(e){ return ""; } }
+  window.__sgReadOnly=function(){ try{ var s=sess(); return !!(s&&((/^orders@/.test(s.email)&&scopeNow()==="lookup")||ownScope()==="lookup")); }catch(e){ return false; } };
   /* read-only: stop anything that saves, sends or changes, whatever button it comes from */
   (function(){ var _f=window.fetch; if(!_f) return;
     window.fetch=function(input,init){ try{
@@ -31,11 +33,12 @@
       } }catch(e){}
       return _f.apply(this,arguments); };
   })();
+  function ownBlock(){ showCover('<h3 style="margin:0 0 6px;font-size:18px">Lead board only</h3><div style="color:#5a6b7b;font-size:13.5px;margin-bottom:16px">Your login opens the lead board. This page is not included.</div><button id="sgToLB2" style="'+BT+'">Go to the lead board</button>'); document.getElementById("sgToLB2").onclick=function(){ location.href="leads.html"; }; }
   function roDress(){ if(!window.__sgReadOnly()||document.getElementById("sgRoCss")) return;
     var st=document.createElement("style"); st.id="sgRoCss"; st.textContent=".card .row2,.card .actions button,.card .actions a.mailact,#asBtn,#asPanel,#mySig,#sendBtn,#composeWrap,#noteBtn,#noteIn,#tagsBox,#tagHdr,#tagAdd,#tagIn,#reorderBtn,#ssNoteBox,#ssNoteSave,#ssTagChips,#rzPipe,#detReply,[id$='_send'],[id$='_draft'],[id$='_nadd'],[id$='_ntext'],[id$='_body'],[id$='_subj'],.smckall,.smck,#waTabBtn,#waBtnOv{display:none !important}";
     document.head.appendChild(st);
     var b=document.createElement("div"); b.textContent="Read-only login: you can look up customers and leads, but nothing can be changed or sent."; b.style.cssText="background:#fff7e0;border-bottom:1px solid #f0d58a;color:#6b4e00;font:13px -apple-system,Segoe UI,Arial,sans-serif;padding:7px 14px;text-align:center"; document.body.insertBefore(b,document.body.firstChild); }
-  function onLeadBoard(){ return /(^|\/)leads\.html$/i.test(location.pathname); }
+  function onLeadBoard(){ return /(^|\/)leads\.html$/i.test(location.pathname)||/\/surgamed-board\/(index\.html)?$/i.test(location.pathname); }
   function scopeBlock(){ showCover('<h3 style="margin:0 0 6px;font-size:18px">Lead board only</h3><div style="color:#5a6b7b;font-size:13.5px;margin-bottom:16px">Your login opens the lead board. This page is not included.</div><button id="sgToLB" style="'+BT+'">Go to the lead board</button><div style="text-align:center;margin-top:10px"><button id="sgOut2" style="'+LK+'">Log out</button></div>'); document.getElementById("sgToLB").onclick=function(){ location.href="leads.html"; }; document.getElementById("sgOut2").onclick=function(){ var t=subTok(); clearSub(); rpc("board_sub_logout",{p_token:t}).catch(function(){}).then(function(){ location.reload(); }); }; }
   window.__sgOwner=function(){ try{ var s=sess(); return !!(s&&s.email===OWNER); }catch(e){ return false; } };
   window.__sgBoardUsers=function(){ if(window.__sgOwner()) adminOpen(); };
@@ -132,7 +135,7 @@
   /* ---- owner screen ---- */
   function adminOpen(){
     modal('<h3 style="margin:0 0 4px;font-size:17px">Board users under orders@</h3><div style="color:#5a6b7b;font-size:12.5px;margin-bottom:12px">Anyone signed in with orders@ must pick one of these users and enter its password. With no active users, orders@ opens the board as before.</div><div id="sgAL">Loading…</div>'+
-      '<h4 style="margin:16px 0 6px;font-size:14px">Add a user</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
+      '<h4 style="margin:18px 0 4px;font-size:14px">Other logins with limited access</h4><div style="color:#5a6b7b;font-size:12px;margin-bottom:6px">People who sign in with their own Microsoft account (for example a partner). No second password; the limit follows their email.</div><div id="sgEL" style="margin-bottom:6px">Loading…</div><div style="display:flex;gap:8px;align-items:center"><input id="sgEE" placeholder="email@company.com" style="'+IN+';margin:0;flex:1"><select id="sgES" style="padding:9px;border:1px solid #cdd6df;border-radius:8px;font-size:13px"><option value="lookup">Lead board only, read-only</option><option value="leadboard">Lead board only</option></select><button id="sgEGo" style="'+BT+';width:auto;padding:9px 14px">Set</button></div><h4 style="margin:18px 0 6px;font-size:14px">Add a user under orders@</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
       '<input id="sgAN" placeholder="Name (e.g. Ari)" style="'+IN+';margin:0"><input id="sgAU" placeholder="User name (e.g. ari)" style="'+IN+';margin:0"></div>'+
       '<input id="sgAP" type="password" placeholder="Password (4 or more characters)" autocomplete="new-password" style="'+IN+';margin-top:8px">'+
       '<label style="font-size:12.5px;font-weight:600">Access</label><select id="sgAS" style="'+IN+'"><option value="all">All board pages (standard access)</option><option value="leadboard">Lead board only</option><option value="lookup">Lead board only, read-only (look up only)</option></select><div id="sgAE" style="color:#c0392b;font-size:13px;min-height:18px;margin-bottom:6px"></div><button id="sgAGo" style="'+BT+'">Add user</button>');
@@ -142,19 +145,30 @@
         var box=document.getElementById("sgAL"); if(!box) return;
         if(!d||!d.ok){ box.textContent=(d&&d.error)||"Could not load."; return; }
         if(!d.users.length){ box.innerHTML='<div style="color:#9aa7b4;font-size:13px">No users yet.</div>'; return; }
-        box.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:13px">'+d.users.map(function(u){
-          return '<tr style="border-bottom:1px solid #eef1f5"><td style="padding:7px 4px"><b>'+esc(u.name)+'</b> <span style="color:#9aa7b4">('+esc(u.username)+')</span><br><span style="color:#5a6b7b;font-size:11.5px">'+
-            (u.active?"Active":"Turned off")+(u.scope==="lookup"?" · LEAD BOARD ONLY, READ-ONLY":u.scope==="leadboard"?" · LEAD BOARD ONLY":(u.full?" · FULL ACCESS (sees everything)":" · standard access"))+(u.locked?" · locked (wrong tries)":"")+" · "+(u.last_login?("last sign-in "+new Date(u.last_login).toLocaleString()):"never signed in")+" · "+u.devices+" device(s)</span></td>"+
-            '<td style="padding:7px 4px;text-align:right;white-space:nowrap"><button data-a="reset" data-u="'+esc(u.username)+'" style="'+LK+'">Reset password</button><button data-a="'+(u.full?"full_off":"full_on")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.full?"Remove full access":"Give full access")+'</button><button data-a="'+(u.scope==="all"?"scope_leadboard":"scope_all")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.scope==="all"?"Lead board only":"Allow all pages")+'</button><button data-a="'+(u.scope==="lookup"?"scope_leadboard":"scope_lookup")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.scope==="lookup"?"Allow changes":"Make read-only")+'</button><button data-a="signout" data-u="'+esc(u.username)+'" style="'+LK+'">Sign out everywhere</button><button data-a="'+(u.active?"disable":"enable")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.active?"Turn off":"Turn on")+'</button><button data-a="delete" data-u="'+esc(u.username)+'" data-n="'+esc(u.name)+'" style="'+LK+';color:#c0392b">Delete</button></td></tr>';
-        }).join("")+'</table>';
-        [].forEach.call(box.querySelectorAll("button[data-a]"),function(b){ b.onclick=function(){
-          var a=b.getAttribute("data-a"), u=b.getAttribute("data-u");
+        var SEL='padding:7px 9px;border:1px solid #cdd6df;border-radius:8px;font-size:13px;background:#fff;max-width:230px';
+        function lvl(u){ return u.scope==="lookup"?"Lead board only, read-only":u.scope==="leadboard"?"Lead board only":(u.full?"Full access (sees everything)":"Standard access"); }
+        box.innerHTML=d.users.map(function(u){
+          var o='<option value="">Options…</option><option value="reset">Reset password</option>'+
+            '<optgroup label="Access level">'+(u.scope==="all"&&!u.full?'':'<option value="std">Standard access (all pages)</option>')+(u.full?'':'<option value="full_on">Full access (sees everything)</option>')+(u.scope==="leadboard"?'':'<option value="scope_leadboard">Lead board only</option>')+(u.scope==="lookup"?'':'<option value="scope_lookup">Lead board only, read-only</option>')+'</optgroup>'+
+            '<option value="signout">Sign out everywhere</option><option value="'+(u.active?"disable":"enable")+'">'+(u.active?"Turn off":"Turn on")+'</option><option value="delete">Delete user</option>';
+          return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 2px;border-bottom:1px solid #eef1f5"><div style="min-width:0"><b>'+esc(u.name)+'</b> <span style="color:#9aa7b4">('+esc(u.username)+')</span><div style="color:#5a6b7b;font-size:11.5px;margin-top:2px">'+(u.active?"Active":"Turned off")+" · "+lvl(u)+(u.locked?" · locked (wrong tries)":"")+" · "+(u.last_login?("last sign-in "+new Date(u.last_login).toLocaleString()):"never signed in")+" · "+u.devices+' device(s)</div></div><select data-u="'+esc(u.username)+'" data-n="'+esc(u.name)+'" style="'+SEL+'">'+o+'</select></div>';
+        }).join("");
+        [].forEach.call(box.querySelectorAll("select[data-u]"),function(sel){ sel.onchange=function(){
+          var a=sel.value, u=sel.getAttribute("data-u"); sel.value=""; if(!a) return;
           if(a==="reset"){ resetPw(u,list); return; }
-          if(a==="delete"&&!confirm("Delete the user "+(b.getAttribute("data-n")||u)+" ("+u+")? They will be signed out and the login is removed for good.")) return;
-          rpc("board_sub_admin",{p_op:a,p_username:u}).then(function(){ list(); });
+          if(a==="delete"&&!confirm("Delete the user "+(sel.getAttribute("data-n")||u)+" ("+u+")? They will be signed out and the login is removed for good.")) return;
+          var steps=a==="std"?["full_off","scope_all"]:[a];
+          steps.reduce(function(p,op){ return p.then(function(){ return rpc("board_sub_admin",{p_op:op,p_username:u}); }); },Promise.resolve()).then(function(){ list(); });
         }; });
       }).catch(function(){ var box=document.getElementById("sgAL"); if(box) box.textContent="Could not reach the server."; });
     }
+    function elist(){ rpc("board_sub_admin",{p_op:"email_list"}).then(function(d){ var b=document.getElementById("sgEL"); if(!b) return; var es=(d&&d.emails)||[];
+        if(!es.length){ b.innerHTML='<div style="color:#9aa7b4;font-size:13px">None.</div>'; return; }
+        b.innerHTML=es.map(function(x){ return '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 2px;border-bottom:1px solid #eef1f5"><div><b>'+esc(x.email)+'</b><div style="color:#5a6b7b;font-size:11.5px;margin-top:2px">'+(x.scope==="lookup"?"Lead board only, read-only":"Lead board only")+'</div></div><select data-e="'+esc(x.email)+'" style="padding:7px 9px;border:1px solid #cdd6df;border-radius:8px;font-size:13px;background:#fff"><option value="">Options…</option>'+(x.scope==="lookup"?'<option value="leadboard">Lead board only (allow changes)</option>':'<option value="lookup">Lead board only, read-only</option>')+'<option value="none">Remove the limit (normal access)</option></select></div>'; }).join("");
+        [].forEach.call(b.querySelectorAll("select[data-e]"),function(sel){ sel.onchange=function(){ var v=sel.value; if(!v) return; rpc("board_sub_admin",{p_op:"email_set",p_username:sel.getAttribute("data-e"),p_scope:v}).then(function(){ elist(); }); }; });
+      }).catch(function(){}); }
+    document.getElementById("sgEGo").onclick=function(){ var e=document.getElementById("sgEE").value.trim().toLowerCase(); if(!e) return; rpc("board_sub_admin",{p_op:"email_set",p_username:e,p_scope:document.getElementById("sgES").value}).then(function(d){ if(d&&d.ok){ document.getElementById("sgEE").value=""; elist(); } else alert((d&&d.error)||"Could not save."); }); };
+    elist();
     document.getElementById("sgAGo").onclick=function(){
       var n=document.getElementById("sgAN").value.trim(), u=document.getElementById("sgAU").value.trim()||n.toLowerCase().replace(/[^a-z0-9]+/g,""), p=document.getElementById("sgAP").value;
       if(!n||!p){ E("Name and password are needed."); return; }
@@ -183,6 +197,8 @@
     if(s.email===OWNER){ decided=true; return; }   // Meir: no second sign-in; "Board users" is in the lead board More menu
     rpc("board_sub_status",{}).then(function(st){
       tries=0;
+      try{ var __k="sg_own_scope:"+s.email, __prev=localStorage.getItem(__k)||"", __now=(st&&st.own_scope)||""; if(__now) localStorage.setItem(__k,__now); else localStorage.removeItem(__k); if(__prev!==__now&&(__now==="lookup"||__prev==="lookup")){ location.reload(); return; } }catch(e){}
+      if(st&&st.own_scope){ decided=true; hideCover(); roDress(); if(!onLeadBoard()) ownBlock(); return; }
       if(!st||!st.required){ decided=true; hideCover(); return; }
       var t=subTok();
       if(!t){ decided=true; if(!document.getElementById("sgU")) loginForm(st.users); return; }
