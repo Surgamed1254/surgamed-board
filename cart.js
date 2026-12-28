@@ -7,7 +7,7 @@ window.CART = (function () {
   const KEY = "smcarts.v2";
   const FN = "https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/cart-invoice";
   const APIKEY = "sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
-  const blankForm = () => ({ email: "", name: "", shipping: "", discount: "", note: "", ship: {} });
+  const blankForm = () => ({ email: "", name: "", shipping: "", discount: "", note: "", ship: {}, bill: {}, shipSame: true });
   const newCart = () => ({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), items: [], form: blankForm(), last: null });
   let S = { carts: [], active: null }, busy = false;
   try {
@@ -263,11 +263,11 @@ window.CART = (function () {
       body += c.items.length || !c.last ? `<h3>Customer</h3>
         <input id="cs" placeholder="Search your customers by name, company or email" autocomplete="off"><div id="sug"></div>
         <div class="row"><div><label>Customer email (required)</label><input id="ce" type="email" value="${esc(f.email)}"></div><div><label>Customer name</label><input id="cn" value="${esc(f.name)}"></div></div>
-        ${c.items.length ? `<details style="margin-top:10px"${f.ship.address_line_1 ? " open" : ""}><summary class="mut" style="cursor:pointer">Ship-to address (optional)</summary>
-          <div class="row"><div><label>Name</label><input data-s="name" value="${esc(f.ship.name || "")}"></div><div><label>Company</label><input data-s="company" value="${esc(f.ship.company || "")}"></div></div>
-          <label>Address</label><input data-s="address_line_1" value="${esc(f.ship.address_line_1 || "")}"><label>Address line 2</label><input data-s="address_line_2" value="${esc(f.ship.address_line_2 || "")}">
-          <div class="row"><div><label>City</label><input data-s="city" value="${esc(f.ship.city || "")}"></div><div><label>State</label><input data-s="state" value="${esc(f.ship.state || "")}"></div></div>
-          <div class="row"><div><label>ZIP / postal</label><input data-s="postal_code" value="${esc(f.ship.postal_code || "")}"></div><div><label>Country (2 letters)</label><input data-s="country_code" maxlength="2" value="${esc(f.ship.country_code || "US")}"></div></div></details>
+        ${c.items.length ? `<h3 style="margin-bottom:4px">Invoice address <span class="mut" style="font-weight:400;font-size:12px">(bill-to on the PayPal invoice — check or edit it)</span></h3>
+          <div class="row" style="align-items:center;margin:0 0 4px"><button class="btn" id="billFill" type="button" title="Fill with the address from this customer's most recent order">↻ Use last order's address</button><span class="mut" id="billFrom" style="font-size:12px">${esc(f.billFrom || "")}</span><button class="btn" id="billClear" type="button" style="margin-left:auto">Clear</button></div>
+          ${addrFields("b", f.bill)}
+          <label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="shipSame" ${f.shipSame !== false ? "checked" : ""} style="width:auto;margin:0"> Ship to the same address</label>
+          ${f.shipSame === false ? `<h3 style="margin:8px 0 4px">Ship-to address</h3>${addrFields("s", f.ship)}` : ""}
         <div class="row"><div><label>Shipping ($)</label><input id="fs" type="number" min="0" step="0.01" value="${esc(f.shipping)}"></div><div><label>Discount ($)</label><input id="fd" type="number" min="0" step="0.01" value="${esc(f.discount)}"></div></div>
         <label>Note on invoice</label><input id="fn" value="${esc(f.note)}" placeholder="e.g. Ships via FedEx Ground">
         <div class="tot">Total ${money(total(c))}</div>
@@ -280,6 +280,25 @@ window.CART = (function () {
     wire(d, c);
   }
 
+  function addrFields(k, a) {
+    a = a || {};
+    const inp = (f, ph, extra) => `<input data-${k}="${f}" value="${esc(a[f] || (f === "country_code" ? "US" : ""))}" placeholder="${ph}"${extra || ""}>`;
+    return `<div class="row"><div><label>Name</label>${inp("name", "Contact name")}</div><div><label>Company</label>${inp("company", "Company / facility")}</div></div>
+      <label>Address</label>${inp("address_line_1", "Street address")}<label>Address line 2</label>${inp("address_line_2", "Suite, floor, attn…")}
+      <div class="row"><div><label>City</label>${inp("city", "")}</div><div><label>State</label>${inp("state", "e.g. NJ")}</div></div>
+      <div class="row"><div><label>ZIP / postal</label>${inp("postal_code", "")}</div><div><label>Country (2 letters)</label>${inp("country_code", "US", ' maxlength="2" style="text-transform:uppercase"')}</div></div>`;
+  }
+  // most recent address on file for this customer (ShipStation / DotMed / PayPal sales)
+  async function fillAddr(c, force) {
+    const f = c.form; f.bill = f.bill || {};
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email || "")) { if (force) toast("Enter the customer's email first."); return; }
+    if (!force && f.bill.address_line_1) return;
+    const { data } = await sb.rpc("crm_customer_last_address", { p_email: f.email });
+    if (!data || !data.address_line_1) { f.billFrom = "No address on file for this customer — type it in."; save(); draw(); return; }
+    f.bill = { name: data.name || f.name || "", company: data.company || "", address_line_1: data.address_line_1 || "", address_line_2: data.address_line_2 || "", city: data.city || "", state: data.state || "", postal_code: data.postal_code || "", country_code: data.country_code || "US" };
+    f.billFrom = "Filled from the last order" + (data.date ? " (" + CRM.dshort(data.date) + ")" : "") + " — check it before sending.";
+    save(); draw();
+  }
   function wire(d, c) {
     const $ = s => d.querySelector(s);
     $("#cx").onclick = () => document.getElementById("cartOv")?.remove();
@@ -294,21 +313,24 @@ window.CART = (function () {
       else i[f] = f === "price" ? (el.value === "" ? "" : Number(el.value)) : el.value; save(); draw(); });
     d.querySelectorAll("[data-rm]").forEach(el => el.onclick = async () => { const i = c.items[+el.dataset.rm]; await hold(c, i, 0); c.items.splice(+el.dataset.rm, 1); save(); changed(); draw(); });
     if (!$("#ce")) return;
-    const keep = () => { const f = c.form; f.email = $("#ce").value.trim(); f.name = $("#cn").value.trim(); if ($("#fs")) { f.shipping = $("#fs").value; f.discount = $("#fd").value; f.note = $("#fn").value; d.querySelectorAll("[data-s]").forEach(el => f.ship[el.dataset.s] = el.value.trim()); } save(); };
-    d.querySelectorAll("#ce,#cn,#fn,[data-s]").forEach(el => el.onchange = () => { keep(); if (el.id === "cn") setTimeout(draw, 0); const t = d.querySelector(".tab.on"); if (t) t.textContent = label(c, S.carts.indexOf(c)) + " · " + c.items.length; if (el.id === "ce" || el.id === "cn") { sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email || null }).then(changed); priceCtx(c).then(() => paintPh(c)); } });
+    const keep = () => { const f = c.form; f.email = $("#ce").value.trim(); f.name = $("#cn").value.trim(); if ($("#fs")) { f.shipping = $("#fs").value; f.discount = $("#fd").value; f.note = $("#fn").value; f.bill = f.bill || {}; f.ship = f.ship || {}; d.querySelectorAll("[data-b]").forEach(el => f.bill[el.dataset.b] = el.dataset.b === "country_code" ? el.value.trim().toUpperCase() : el.value.trim()); d.querySelectorAll("[data-s]").forEach(el => f.ship[el.dataset.s] = el.dataset.s === "country_code" ? el.value.trim().toUpperCase() : el.value.trim()); if ($("#shipSame")) f.shipSame = $("#shipSame").checked; } save(); };
+    if ($("#shipSame")) $("#shipSame").onchange = () => { keep(); if (!c.form.shipSame && !c.form.ship.address_line_1) c.form.ship = { ...c.form.bill }; save(); draw(); };
+    if ($("#billFill")) $("#billFill").onclick = () => { keep(); fillAddr(c, true); };
+    if ($("#billClear")) $("#billClear").onclick = () => { keep(); c.form.bill = {}; c.form.billFrom = ""; save(); draw(); };
+    d.querySelectorAll("#ce,#cn,#fn,[data-s],[data-b]").forEach(el => el.onchange = () => { keep(); if (el.id === "cn") setTimeout(draw, 0); const t = d.querySelector(".tab.on"); if (t) t.textContent = label(c, S.carts.indexOf(c)) + " · " + c.items.length; if (el.id === "ce" || el.id === "cn") { sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email || null }).then(changed); priceCtx(c).then(() => paintPh(c)); } if (el.id === "ce") fillAddr(c, false); });
     if ($("#fs")) ["#fs", "#fd"].forEach(s => $(s).onchange = () => { keep(); draw(); });
     let tm; $("#cs").oninput = e => { clearTimeout(tm); tm = setTimeout(() => findCust(e.target.value, d, c), 300); };
     if (!$("#mkDraft")) return;
     $("#mkDraft").onclick = () => { keep(); go(c, false); };
     $("#mkSend").onclick = () => { keep(); const err = check(c); if (err) return toast(err);
-      $("#confirm").innerHTML = `<div class="res warn">Send invoice for <b>${money(total(c))}</b> to <b>${esc(c.form.email)}</b> now? PayPal emails it to the customer right away and the stock comes off DotMed.<div class="row" style="margin-top:8px"><button class="btn acc" id="yes">Yes, send it</button><button class="btn" id="no">Cancel</button></div></div>`;
+      $("#confirm").innerHTML = `<div class="res warn">Send invoice for <b>${money(total(c))}</b> to <b>${esc(c.form.email)}</b> now?${c.form.bill && c.form.bill.address_line_1 ? `<div class="mut" style="margin-top:4px">Bill to: ${esc([c.form.bill.company, c.form.bill.name, c.form.bill.address_line_1, c.form.bill.address_line_2, [c.form.bill.city, c.form.bill.state, c.form.bill.postal_code].filter(Boolean).join(" "), c.form.bill.country_code].filter(Boolean).join(", "))}</div>` : '<div class="mut" style="margin-top:4px">No invoice address entered.</div>'} PayPal emails it to the customer right away and the stock comes off DotMed.<div class="row" style="margin-top:8px"><button class="btn acc" id="yes">Yes, send it</button><button class="btn" id="no">Cancel</button></div></div>`;
       $("#yes").onclick = () => go(c, true); $("#no").onclick = () => $("#confirm").innerHTML = ""; };
   }
   async function findCust(q, d, c) {
     const box = d.querySelector("#sug"); q = q.trim().replace(/[,%()*"]/g, " "); if (q.length < 2) { box.innerHTML = ""; box.className = ""; return; }
     const { data } = await sb.from("customers").select("id,name,company,email").is("deleted_at", null).not("email", "is", null).or(["name", "company", "email"].map(x => `${x}.ilike.%${q}%`).join(",")).limit(8);
     box.className = (data || []).length ? "sug" : ""; box.innerHTML = (data || []).map((x, i) => `<div data-i="${i}"><b>${esc(x.name || x.email)}</b> <span class="mut">${esc(x.company || "")} · ${esc(x.email)}</span></div>`).join("");
-    box.querySelectorAll("[data-i]").forEach(el => el.onclick = () => { const x = data[+el.dataset.i]; c.form.email = x.email; c.form.name = x.name || x.company || ""; save(); draw(); priceCtx(c).then(() => paintPh(c)); sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email }).then(changed); });
+    box.querySelectorAll("[data-i]").forEach(el => el.onclick = () => { const x = data[+el.dataset.i]; c.form.email = x.email; c.form.name = x.name || x.company || ""; c.form.bill = {}; c.form.billFrom = ""; save(); draw(); fillAddr(c, false); priceCtx(c).then(() => paintPh(c)); sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email }).then(changed); });
   }
   function check(c) {
     if (!c.items.length) return "The cart is empty.";
@@ -325,9 +347,9 @@ window.CART = (function () {
     const err = check(c); if (err) return toast(err); if (busy) return; busy = true;
     document.querySelectorAll("#cartDrw button").forEach(b => b.disabled = true);
     toast(send ? "Creating and sending…" : "Creating PayPal draft…");
-    const f = c.form, ship = f.ship.address_line_1 ? f.ship : null, tot = total(c);
+    const f = c.form, bill = f.bill && f.bill.address_line_1 ? f.bill : null, ship = f.shipSame !== false ? bill : (f.ship && f.ship.address_line_1 ? f.ship : null), tot = total(c);
     try {
-      const res = await call({ op: "create", send, cart_id: c.id, customer_email: f.email, customer_name: f.name, shipping: Number(f.shipping) || 0, discount: Number(f.discount) || 0, note: f.note || undefined, ship_to: ship,
+      const res = await call({ op: "create", send, cart_id: c.id, customer_email: f.email, customer_name: f.name, shipping: Number(f.shipping) || 0, discount: Number(f.discount) || 0, note: f.note || undefined, bill_to: bill, ship_to: ship,
         items: c.items.map(i => ({ listing_id: i.listing_id, qty: i.qty, unit_price: Number(i.price), uom: i.uom ? undefined : lineUom(i) })) });
       c.last = { ...res, email: f.email, total: tot };
       if (res.invoice_id) c.items = [];

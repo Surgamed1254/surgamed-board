@@ -1,3 +1,4 @@
+// cart-invoice v1.3 (12/28/26): bill_to {name, company, address_line_1/2, city, state, postal_code, country_code} goes on the invoice as the bill-to address.
 // cart-invoice v1.2 (12/17/26, Meir): cart holds (inventory_holds) - stock another rep holds can't be invoiced; the cart's own holds
 //   stay until the invoice is sent or its draft is deleted.
 // cart-invoice v1.1 (12/17/26, Meir): every line must carry a unit of measure.
@@ -6,7 +7,7 @@
 // "(x)" on SurgaMed lines, the expiration date on ShortDated lines, unit of measure ("- Box of 20"), "Listing # id";
 // every line is linked in invoice_links so stock comes off DotMed when the invoice is sent; invoice_stock_claim
 // blocks a send when someone else already took the stock. Caller must be signed in with a @surgamed.com rep account.
-// ops: create {customer_email, customer_name?, items:[{listing_id, qty, unit_price, uom?}], shipping?, discount?, note?, ship_to?, send?, dry_run?}
+// ops: create {customer_email, customer_name?, items:[{listing_id, qty, unit_price, uom?}], shipping?, discount?, note?, bill_to?, ship_to?, send?, dry_run?}
 //      send {invoice_id}   cancel {invoice_id} (drafts only)
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const PP = "https://api-m.paypal.com";
@@ -173,10 +174,11 @@ Deno.serve(async (req) => {
   let number = await nextNumber(initials);
   const ship = Number(b.shipping) > 0 ? Number(b.shipping) : 0, disc = Number(b.discount) > 0 ? Number(b.discount) : 0;
   const si = b.ship_to ? shipInfo(b.ship_to) : null;
+  const bi = b.bill_to ? shipInfo(b.bill_to) : null; // bill-to address the rep checked/edited on the board
   const nm = String(b.customer_name ?? "").trim();
   const draft: any = {
     detail: { currency_code: "USD", ...(number ? { invoice_number: number } : {}), ...(b.note ? { note: String(b.note).slice(0, 500) } : {}) },
-    primary_recipients: [{ billing_info: { email_address: cust, ...(nm ? { name: { given_name: nm.split(" ")[0].slice(0, 60), surname: nm.split(" ").slice(1).join(" ").slice(0, 60) || " " } } : {}) }, ...(si ? { shipping_info: si } : {}) }],
+    primary_recipients: [{ billing_info: { email_address: cust, ...(bi?.name ? { name: bi.name } : nm ? { name: { given_name: nm.split(" ")[0].slice(0, 60), surname: nm.split(" ").slice(1).join(" ").slice(0, 60) || " " } } : {}), ...(bi?.business_name ? { business_name: bi.business_name } : {}), ...(bi?.address ? { address: bi.address } : {}) }, ...(si ? { shipping_info: si } : {}) }],
     items: lines,
     ...((ship || disc) ? { amount: { breakdown: { ...(disc ? { discount: { invoice_discount: { amount: { currency_code: "USD", value: disc.toFixed(2) } } } } : {}), ...(ship ? { shipping: { amount: { currency_code: "USD", value: ship.toFixed(2) } } } : {}) } } } : {}),
   };
