@@ -150,3 +150,4 @@ commit;
 --   drop function if exists public.crm_setaside_reason_add(text,text,text), public.crm_customer_setaside_set(bigint,bigint,text), public.crm_customer_setaside_restore(bigint),
 --     public.crm_setaside_list(), public.crm_setaside_mark(bigint[],text,text), public.crm_setaside_folder_save(text,text,boolean), public.crm_setaside_reason_hide(bigint);
 --   drop table if exists public.crm_setaside_log, public.crm_customer_setaside, public.crm_setaside_reasons, public.crm_setaside_folders;
+-- 2026-12-28 · Set aside for unsaved contacts (handle). crm_new_arrivals before this: crm_backup_fn_20261224 name 'crm_new_arrivals@2026-12-28-setaside-handle'.

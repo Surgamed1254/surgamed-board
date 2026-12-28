@@ -123,7 +123,7 @@ window.ARRIVALS = (function () {
           <span class="mut" style="font-size:12px">${cards.length} item${cards.length === 1 ? "" : "s"}${nNew ? ` · <b style="color:#15803d">${nNew} new</b>` : ""}${closed ? " · " + esc(refs) : ""}</span>
           ${MUTED.has(ck + "|Medstock") ? `<span class="pill gray" title="${esc((MUTED.get(ck + "|Medstock").note || "") + " — muted by " + String(MUTED.get(ck + "|Medstock").muted_by || "").split("@")[0])}">🔕 Medstock muted</span>` : ""}
           <span class="rt"><button class="btn" data-xl="${esc(ck)}" title="Excel list of everything in stock that matches this customer's requests — download or email it">📥 Excel</button><button class="btn" data-doneall="${esc(ck)}" title="Clear all of this customer's items off the list (they come back only if new stock comes in)">✓ Done all</button>
-            <details class="dd"><summary class="btn" title="More for this customer">⋯</summary><div class="ddm ddr">${MUTED.has(ck + "|Medstock") ? `<button class="ddi" data-unmute="${esc(ck)}">🔔 Show Medstock items again</button>` : `<button class="ddi" data-mute="${esc(ck)}" title="For customers Medstock's own rep looks after">🔕 Mute Medstock for this customer</button>`}<button class="ddi" data-gmvc="${esc(ck)}">➡️ Move all to another rep</button>${(CUSTROWS[ck] || [])[0] && (CUSTROWS[ck] || [])[0].customer_id ? `<button class="ddi" data-sa="${esc(ck)}" title="Moved to Medstock, spam, no longer with the company… takes them off everyone's list">📁 Set aside…</button>` : ""}</div></details></span></div>
+            <details class="dd"><summary class="btn" title="More for this customer">⋯</summary><div class="ddm ddr">${MUTED.has(ck + "|Medstock") ? `<button class="ddi" data-unmute="${esc(ck)}">🔔 Show Medstock items again</button>` : `<button class="ddi" data-mute="${esc(ck)}" title="For customers Medstock's own rep looks after">🔕 Mute Medstock for this customer</button>`}<button class="ddi" data-gmvc="${esc(ck)}">➡️ Move all to another rep</button>${(CUSTROWS[ck] || [])[0] && ((CUSTROWS[ck] || [])[0].customer_id || (CUSTROWS[ck] || [])[0].customer_handle) ? `<button class="ddi" data-sa="${esc(ck)}" title="Moved to Medstock, spam, no longer with the company… takes them off everyone's list">📁 Set aside…</button>` : ""}</div></details></span></div>
         ${closed ? "" : cards.map((g) => {
           const h = g[0], gi = GROUPS.push(g) - 1, isNew = g.some((r) => !r.seen), lots = [...new Map(g.map((r) => [r.listing_id, r])).values()], asks = new Set(g.map((r) => r.want_id)).size;
           const chat = g.find((r) => r.conversation_id), mail = g.find((r) => r.channel === "email");
@@ -172,7 +172,7 @@ window.ARRIVALS = (function () {
   }
   // ---------- 📁 set a customer aside (Medstock / Junk / custom folders) ----------
   async function setAsideBox(k, box) {
-    const r0 = (CUSTROWS[k] || [])[0] || {}; if (!r0.customer_id) return toast("This request isn't linked to a saved customer yet.");
+    const r0 = (CUSTROWS[k] || [])[0] || {}; if (!r0.customer_id && !r0.customer_handle) return toast("No customer or contact on this request.");
     document.getElementById("saOv")?.remove();
     const [{ data: fol }, { data: rea }] = await Promise.all([sb.from("crm_setaside_folders").select("folder,emoji,sort").order("sort"), sb.from("crm_setaside_reasons").select("id,folder,label,sort").eq("active", true).order("sort")]);
     const F = fol || [], RS = rea || [];
@@ -206,7 +206,7 @@ window.ARRIVALS = (function () {
         if (error || !data || !data.ok) return toast((error && error.message) || (data && data.error) || "Couldn't add that option");
         rid = data.id;
       }
-      const { data, error } = await sb.rpc("crm_customer_setaside_set", { p_customer_id: r0.customer_id, p_reason_id: +rid, p_note: $("#saN").value || null });
+      const { data, error } = await sb.rpc("crm_customer_setaside_set", { p_customer_id: r0.customer_id || null, p_reason_id: +rid, p_note: $("#saN").value || null, p_handle: r0.customer_id ? null : r0.customer_handle, p_name: r0.customer_id ? null : r0.customer });
       if (error || !data || !data.ok) return toast((error && error.message) || (data && data.error) || "Not set aside");
       ov.remove(); toast((r0.customer || "Customer") + " set aside — find them under Set aside"); draw(box, true); badge();
     };

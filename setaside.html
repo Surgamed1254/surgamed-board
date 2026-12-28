@@ -30,7 +30,7 @@ td .mut{font-size:12px}
 const {sb,esc,money,dshort,toast}=CRM; CRM.header("Set aside","setaside.html");
 const main=document.getElementById("main"); let U=null,FULL=false,ALL=[],FOLDERS=[],REASONS=[],FOLDER="all",SEL=new Set();
 const fol=(n)=>FOLDERS.find(f=>f.folder===n)||{folder:n,emoji:"📁"};
-const cname=(r)=>r.company||r.name||"Customer #"+r.customer_id;
+const cname=(r)=>r.company||r.name||r.email||r.phone||"Customer #"+r.customer_id;
 function stOk(r){const v=document.getElementById("st").value;return v==="all"||r.status===v;}
 function qOk(r){const q=document.getElementById("q").value.trim().toLowerCase();if(!q)return true;return [r.name,r.company,r.email,r.phone,r.reason,r.note,r.folder,r.set_by_name].join(" ").toLowerCase().includes(q);}
 function rows(){return ALL.filter(r=>(FOLDER==="all"||r.folder===FOLDER)&&stOk(r)&&qOk(r));}
@@ -52,7 +52,7 @@ function folderBar(){
 function render(){
   const R=rows();
   document.getElementById("sum").textContent=R.length+" customer"+(R.length===1?"":"s");
-  const sel=[...SEL].filter(id=>R.some(r=>r.customer_id===id));
+  const sel=[...SEL].filter(id=>R.some(r=>r.id===id));
   const f=FOLDER==="all"?null:fol(FOLDER);
   main.innerHTML=folderBar()+(FULL&&R.length?`<div class="fbar" style="background:transparent">
       <label style="font-size:13px"><input type="checkbox" id="selAll" ${sel.length&&sel.length===R.length?"checked":""}> Select all</label>
@@ -61,27 +61,27 @@ function render(){
       <button class="btn" id="fw" ${sel.length?"":"disabled"} title="${f&&f.forward_to?"Opens an email to "+esc(f.forward_to)+" with these customers":"Opens an email with these customers"}">✉️ Email to ${f&&f.forward_to?esc(f.forward_to.split("@")[0]):"…"}</button>
       <button class="btn acc" id="ho" ${sel.length?"":"disabled"}>✓ Mark handed over</button></div>`:"")
    +(R.length?`<table class="tbl"><thead><tr>${FULL?"<th></th>":""}<th>Customer</th><th>Folder · reason</th><th>Set aside by</th><th>History</th><th>Status</th><th></th></tr></thead><tbody>${R.map(r=>`<tr>
-      ${FULL?`<td><input type="checkbox" data-sel="${r.customer_id}" ${SEL.has(r.customer_id)?"checked":""}></td>`:""}
-      <td><a href="customers.html#c=${r.customer_id}"><b>${esc(cname(r))}</b></a>${r.company&&r.name?`<div class="mut">${esc(r.name)}</div>`:""}<div class="mut">${esc([r.email,r.phone,r.country].filter(Boolean).join(" · "))}</div></td>
+      ${FULL?`<td><input type="checkbox" data-sel="${r.id}" ${SEL.has(r.id)?"checked":""}></td>`:""}
+      <td>${r.customer_id?`<a href="customers.html#c=${r.customer_id}"><b>${esc(cname(r))}</b></a>`:`<b>${esc(cname(r))}</b> <span class="mut" title="Asked by email/WhatsApp but never saved as a customer">· not a saved customer</span>`}${r.company&&r.name?`<div class="mut">${esc(r.name)}</div>`:""}<div class="mut">${esc([r.email,r.phone,r.country].filter(Boolean).join(" · "))}</div></td>
       <td>${esc(fol(r.folder).emoji+" "+r.folder)}<div class="mut">${esc(r.reason)}</div>${r.note?`<div class="mut">“${esc(r.note)}”</div>`:""}</td>
       <td>${esc(r.set_by_name||"")}<div class="mut">${dshort(r.set_at)}</div></td>
       <td><span class="mut">${r.orders_count||0} order${r.orders_count==1?"":"s"}${Number(r.lifetime_spend)?" · "+money(r.lifetime_spend):""}${r.last_purchase_at?" · last "+dshort(r.last_purchase_at):""}<br>${r.open_requests||0} open request${r.open_requests==1?"":"s"}${r.assigned_rep?" · rep "+esc(r.assigned_rep):""}</span></td>
       <td>${r.status==="handed_over"?`<span class="st done">Handed over</span><div class="mut">${r.handed_over_to?esc(r.handed_over_to)+" · ":""}${dshort(r.handed_over_at)}</div>`:`<span class="st">Waiting</span>`}</td>
-      <td style="white-space:nowrap">${FULL&&r.status==="handed_over"?`<button class="btn" data-undo="${r.customer_id}">Undo</button> `:""}<button class="btn" data-restore="${r.customer_id}" title="Put them back on the reps' New in stock list">↩ Bring back</button></td></tr>`).join("")}</tbody></table>`
+      <td style="white-space:nowrap">${FULL&&r.status==="handed_over"?`<button class="btn" data-undo="${r.id}">Undo</button> `:""}<button class="btn" data-restore="${r.id}" title="Put them back on the reps' New in stock list">↩ Bring back</button></td></tr>`).join("")}</tbody></table>`
      :`<div class="empty">${ALL.length?"Nothing here with these filters.":"Nobody set aside yet. On Today → New in stock, use ⋯ on a customer → 📁 Set aside…"}</div>`);
   wire(R);
 }
 function wire(R){
   const $=(q)=>main.querySelector(q);
   main.querySelectorAll("[data-sel]").forEach(c=>c.onchange=()=>{const id=+c.dataset.sel;c.checked?SEL.add(id):SEL.delete(id);render();});
-  $("#selAll")&&($("#selAll").onchange=(e)=>{R.forEach(r=>e.target.checked?SEL.add(r.customer_id):SEL.delete(r.customer_id));render();});
-  main.querySelectorAll("[data-restore]").forEach(b=>b.onclick=async()=>{const {data,error}=await sb.rpc("crm_customer_setaside_restore",{p_customer_id:+b.dataset.restore});if(error||!data||!data.ok)return toast((error&&error.message)||(data&&data.error)||"Not changed");toast("Back on the New in stock list");await load();});
-  main.querySelectorAll("[data-undo]").forEach(b=>b.onclick=async()=>{await sb.rpc("crm_setaside_mark",{p_customer_ids:[+b.dataset.undo],p_status:"waiting",p_to:null});await load();});
+  $("#selAll")&&($("#selAll").onchange=(e)=>{R.forEach(r=>e.target.checked?SEL.add(r.id):SEL.delete(r.id));render();});
+  main.querySelectorAll("[data-restore]").forEach(b=>b.onclick=async()=>{const {data,error}=await sb.rpc("crm_customer_setaside_restore",{p_id:+b.dataset.restore});if(error||!data||!data.ok)return toast((error&&error.message)||(data&&data.error)||"Not changed");toast("Back on the New in stock list");await load();});
+  main.querySelectorAll("[data-undo]").forEach(b=>b.onclick=async()=>{await sb.rpc("crm_setaside_mark",{p_ids:[+b.dataset.undo],p_status:"waiting",p_to:null});await load();});
   main.querySelectorAll("[data-hide]").forEach(a=>a.onclick=async(e)=>{e.preventDefault();if(!confirmBox)return;await sb.rpc("crm_setaside_reason_hide",{p_reason_id:+a.dataset.hide});toast("Option removed for new set-asides");await load();});
   $("#addR")&&($("#addR").onclick=async()=>{const inp=document.createElement("input");inp.placeholder="New option for "+FOLDER;inp.style.cssText="min-width:220px";$("#addR").replaceWith(inp);inp.focus();
     inp.onkeydown=async(e)=>{if(e.key!=="Enter")return;const {data}=await sb.rpc("crm_setaside_reason_add",{p_folder:FOLDER,p_label:inp.value});if(!data||!data.ok)return toast((data&&data.error)||"Not added");toast("Added — all reps see it now");await load();};});
   $("#fwdSave")&&($("#fwdSave").onclick=async()=>{const {data,error}=await sb.rpc("crm_setaside_folder_save",{p_folder:FOLDER,p_forward_to:$("#fwd").value,p_auto:false});if(error||!data||!data.ok)return toast((error&&error.message)||(data&&data.error)||"Not saved");toast("Saved");await load();});
-  const picked=()=>R.filter(r=>SEL.has(r.customer_id));
+  const picked=()=>R.filter(r=>SEL.has(r.id));
   $("#dl")&&($("#dl").onclick=()=>{const P=picked();const head=["Customer","Contact","Email","Phone","Country","Folder","Reason","Note","Set aside by","Set aside on","Orders","Lifetime spend","Last purchase","Open requests","Rep"];
     const q=(v)=>{v=v==null?"":String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
     const csv=[head].concat(P.map(r=>[cname(r),r.name,r.email,r.phone,r.country,r.folder,r.reason,r.note,r.set_by_name,String(r.set_at||"").slice(0,10),r.orders_count,r.lifetime_spend,r.last_purchase_at,r.open_requests,r.assigned_rep])).map(a=>a.map(q).join(",")).join("\r\n");
@@ -89,7 +89,7 @@ function wire(R){
   $("#fw")&&($("#fw").onclick=()=>{const P=picked(),f=FOLDER==="all"?{}:fol(FOLDER);
     const body="Hi,\n\nHere are "+P.length+" customer"+(P.length===1?"":"s")+" for you to take over:\n\n"+P.map(r=>"• "+cname(r)+(r.name&&r.company?" ("+r.name+")":"")+"\n   "+[r.email,r.phone,r.country].filter(Boolean).join(" · ")+(r.note?"\n   Note: "+r.note:"")+(r.open_requests?"\n   "+r.open_requests+" open request(s) with us":"")).join("\n\n")+"\n\nThanks,\n";
     location.href="mailto:"+encodeURIComponent(f.forward_to||"")+"?subject="+encodeURIComponent("Customers to hand over"+(FOLDER!=="all"?" – "+FOLDER:""))+"&body="+encodeURIComponent(body);});
-  $("#ho")&&($("#ho").onclick=async()=>{const P=picked(),f=FOLDER==="all"?{}:fol(FOLDER);const {data,error}=await sb.rpc("crm_setaside_mark",{p_customer_ids:P.map(r=>r.customer_id),p_status:"handed_over",p_to:f.forward_to||null});if(error||!data||!data.ok)return toast((error&&error.message)||(data&&data.error)||"Not changed");SEL.clear();toast(data.n+" marked handed over");await load();});
+  $("#ho")&&($("#ho").onclick=async()=>{const P=picked(),f=FOLDER==="all"?{}:fol(FOLDER);const {data,error}=await sb.rpc("crm_setaside_mark",{p_ids:P.map(r=>r.id),p_status:"handed_over",p_to:f.forward_to||null});if(error||!data||!data.ok)return toast((error&&error.message)||(data&&data.error)||"Not changed");SEL.clear();toast(data.n+" marked handed over");await load();});
 }
 const confirmBox=true;
 async function load(){
