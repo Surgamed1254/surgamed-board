@@ -1239,7 +1239,7 @@ function renderBoard(){
   const byCat={}; CATS.forEach(c=>byCat[c.key]=[]);
   let shown=0;
   LEADS.forEach(l=>{ const stt=effStatus(l), rep=effRep(l); if(hideClosed&&(stt==="closed"||stt==="upsell"))return; if(statusF!=="all"&&stt!==statusF)return; if(repF!=="all"&&rep!==repF)return; byCat[l.cat].push(l); shown++; });
-  for(const k in byCat) byCat[k].sort((a,b)=>new Date(b.date)-new Date(a.date));
+  for(const k in byCat) byCat[k].sort((a,b)=>new Date(b.updated||b.date)-new Date(a.updated||a.date));
   let html="";
   CATS.forEach(c=>{
     html+='<div class="col"><h2>'+c.label+' <span class="pill">'+byCat[c.key].length+'</span> <span class="ontoday" title="On rotation today">'+repForCat(c.key,ref)+'</span></h2>';
@@ -1257,7 +1257,7 @@ function renderList(){
   const statusF=document.getElementById("statusFilter").value;
   const hideClosed=document.getElementById("hideClosed").checked;
   let rows=LEADS.filter(l=>{ const stt=effStatus(l), rep=effRep(l); if(hideClosed&&(stt==="closed"||stt==="upsell"))return false; if(statusF!=="all"&&stt!==statusF)return false; if(repF!=="all"&&rep!==repF)return false; return true; });
-  rows.sort((a,b)=>new Date(b.date)-new Date(a.date));
+  rows.sort((a,b)=>new Date(b.updated||b.date)-new Date(a.updated||a.date));
   let h='<table class="ltab"><thead><tr><th><input type="checkbox" class="smckall" title="Select all"></th><th>Date</th><th>Type</th><th>Customer</th><th>Item / details</th><th>Acct</th><th>Owner</th><th>Status</th><th>Actions</th></tr></thead><tbody>';
   if(!rows.length) h+='<tr><td colspan="9"><div class="empty">No leads in window</div></td></tr>';
   rows.forEach(l=>{ h+=leadRowHtml(l); });
@@ -1343,7 +1343,7 @@ function renderWorkspace(){
   html+='<div class="ws-grid">'+pipe+rept+'</div>';
   // Dense active-leads table (respects all three filters)
   let rows=LEADS.filter(l=>{ const stt=effStatus(l), rep=effRep(l); if(hideClosed&&(stt==="closed"||stt==="upsell"))return false; if(statusF!=="all"&&stt!==statusF)return false; if(repF!=="all"&&rep!==repF)return false; return true; });
-  rows.sort((a,b)=>new Date(b.date)-new Date(a.date));
+  rows.sort((a,b)=>new Date(b.updated||b.date)-new Date(a.updated||a.date));
   const totalRows=rows.length;
   const sizeNum = WS_SIZE==='all' ? (totalRows||1) : (parseInt(WS_SIZE,10)||10);
   const pages = Math.max(1, Math.ceil(totalRows/sizeNum));
@@ -1385,7 +1385,7 @@ function cardHtml(l){
     '<div class="meta"><span class="tag rep" title="Owner">'+rep+'</span>'+relBadge(l)+shipBadge(l)+
       (l.deal?'<span class="tag deal">'+esc(l.deal)+'</span>':'')+
       (l.hasPhone?'<span class="tag ph" title="Phone on file">☎</span>':'')+
-      '<span class="tag date">'+fmtDate(l.date)+'</span>'+
+      '<span class="tag date" title="'+(l.count>1&&l.updated&&l.updated!==l.date?'Latest message '+fmtDate(l.updated)+' - first came in '+fmtDate(l.date):'')+'">'+fmtDate(l.updated||l.date)+(l.count>1&&l.updated&&fmtDate(l.updated)!==fmtDate(l.date)?' · again (first '+fmtDate(l.date)+')':'')+'</span>'+ /* 12/28/26: a repeat offer/inquiry shows and sorts by its latest date, not the first one */
       '<span class="tag acct'+(l.acct.sd?' sd':'')+'">'+l.acct.t+'</span>'+
       ((l.cats||[]).map(c=>'<span class="tag" style="background:#e2efff;color:#0b66c3">'+esc(c)+'</span>').join(""))+
       (l.count>1?'<span class="tag thread">'+l.count+'</span>':'')+
