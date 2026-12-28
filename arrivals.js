@@ -123,7 +123,7 @@ window.ARRIVALS = (function () {
           <span class="mut" style="font-size:12px">${cards.length} item${cards.length === 1 ? "" : "s"}${nNew ? ` · <b style="color:#15803d">${nNew} new</b>` : ""}${closed ? " · " + esc(refs) : ""}</span>
           ${MUTED.has(ck + "|Medstock") ? `<span class="pill gray" title="${esc((MUTED.get(ck + "|Medstock").note || "") + " — muted by " + String(MUTED.get(ck + "|Medstock").muted_by || "").split("@")[0])}">🔕 Medstock muted</span>` : ""}
           <span class="rt"><button class="btn" data-xl="${esc(ck)}" title="Excel list of everything in stock that matches this customer's requests — download or email it">📥 Excel</button><button class="btn" data-doneall="${esc(ck)}" title="Clear all of this customer's items off the list (they come back only if new stock comes in)">✓ Done all</button>
-            <details class="dd"><summary class="btn" title="More for this customer">⋯</summary><div class="ddm ddr">${MUTED.has(ck + "|Medstock") ? `<button class="ddi" data-unmute="${esc(ck)}">🔔 Show Medstock items again</button>` : `<button class="ddi" data-mute="${esc(ck)}" title="For customers Medstock's own rep looks after">🔕 Mute Medstock for this customer</button>`}<button class="ddi" data-gmvc="${esc(ck)}">➡️ Move all to another rep</button></div></details></span></div>
+            <details class="dd"><summary class="btn" title="More for this customer">⋯</summary><div class="ddm ddr">${MUTED.has(ck + "|Medstock") ? `<button class="ddi" data-unmute="${esc(ck)}">🔔 Show Medstock items again</button>` : `<button class="ddi" data-mute="${esc(ck)}" title="For customers Medstock's own rep looks after">🔕 Mute Medstock for this customer</button>`}<button class="ddi" data-gmvc="${esc(ck)}">➡️ Move all to another rep</button>${(CUSTROWS[ck] || [])[0] && (CUSTROWS[ck] || [])[0].customer_id ? `<button class="ddi" data-sa="${esc(ck)}" title="Moved to Medstock, spam, no longer with the company… takes them off everyone's list">📁 Set aside…</button>` : ""}</div></details></span></div>
         ${closed ? "" : cards.map((g) => {
           const h = g[0], gi = GROUPS.push(g) - 1, isNew = g.some((r) => !r.seen), lots = [...new Map(g.map((r) => [r.listing_id, r])).values()], asks = new Set(g.map((r) => r.want_id)).size;
           const chat = g.find((r) => r.conversation_id), mail = g.find((r) => r.channel === "email");
@@ -156,6 +156,7 @@ window.ARRIVALS = (function () {
     });
     body.querySelectorAll("[data-ck]").forEach((b) => b.onclick = () => { const k = b.dataset.ck; COLL.has(k) ? COLL.delete(k) : COLL.add(k); saveColl(); draw(box, false); });
     body.querySelectorAll("[data-xl]").forEach((b) => b.onclick = () => customerExcel(b.dataset.xl, b));
+    body.querySelectorAll("[data-sa]").forEach((b) => b.onclick = () => setAsideBox(b.dataset.sa, box));
     body.querySelectorAll("[data-mute]").forEach((b) => b.onclick = () => muteBox(b.dataset.mute, box));
     body.querySelectorAll("[data-unmute]").forEach((b) => b.onclick = async () => { const k = b.dataset.unmute, r0 = (CUSTROWS[k] || [])[0] || {};
       const { data, error } = await sb.rpc("crm_source_mute", { p_customer_key: k, p_on: false, p_source: "Medstock", p_customer_id: r0.customer_id || null });
@@ -168,6 +169,47 @@ window.ARRIVALS = (function () {
       await Promise.all(rs.map((r) => sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "done" })));
       DATA = DATA.filter((x) => !rs.includes(x)); draw(box, false); badge(); undoToast(rs, box);
     });
+  }
+  // ---------- 📁 set a customer aside (Medstock / Junk / custom folders) ----------
+  async function setAsideBox(k, box) {
+    const r0 = (CUSTROWS[k] || [])[0] || {}; if (!r0.customer_id) return toast("This request isn't linked to a saved customer yet.");
+    document.getElementById("saOv")?.remove();
+    const [{ data: fol }, { data: rea }] = await Promise.all([sb.from("crm_setaside_folders").select("folder,emoji,sort").order("sort"), sb.from("crm_setaside_reasons").select("id,folder,label,sort").eq("active", true).order("sort")]);
+    const F = fol || [], RS = rea || [];
+    const ov = document.createElement("div"); ov.id = "saOv";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:60px 10px";
+    ov.innerHTML = `<div class="box" style="width:min(460px,100%);padding:16px 18px;margin:0"><h3 style="margin:0 0 6px">📁 Set aside ${esc(r0.customer || "this customer")}</h3>
+      <div class="mut" style="font-size:13px">They come off <b>every rep's</b> “New in stock” list and go to the Set aside folder for Meir to hand over. You can bring them back any time from that folder.</div>
+      <label style="display:block;font-size:12px;font-weight:700;margin:12px 0 4px">Folder</label>
+      <select id="saF" style="width:100%">${F.map((f) => `<option value="${esc(f.folder)}">${esc(f.emoji + " " + f.folder)}</option>`).join("")}<option value="__new">➕ New folder…</option></select>
+      <input id="saFN" placeholder="New folder name (e.g. Competitor)" style="width:100%;box-sizing:border-box;margin-top:6px;display:none">
+      <label style="display:block;font-size:12px;font-weight:700;margin:10px 0 4px">Reason</label>
+      <select id="saR" style="width:100%"></select>
+      <input id="saRN" placeholder="New option (shows up for all reps)" style="width:100%;box-sizing:border-box;margin-top:6px;display:none">
+      <label style="display:block;font-size:12px;font-weight:700;margin:10px 0 4px">Note (optional)</label><input id="saN" placeholder="e.g. Now buys from Medstock through Fireman" style="width:100%;box-sizing:border-box">
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="saX">Cancel</button><button class="btn acc" id="saGo">Set aside</button></div></div>`;
+    document.body.appendChild(ov);
+    const $ = (q) => ov.querySelector(q), fS = $("#saF"), rS = $("#saR");
+    const paintR = () => { const isNewF = fS.value === "__new"; $("#saFN").style.display = isNewF ? "" : "none";
+      const list = isNewF ? [] : RS.filter((r) => r.folder === fS.value);
+      rS.innerHTML = list.map((r) => `<option value="${r.id}">${esc(r.label)}</option>`).join("") + `<option value="__new">➕ Add a new option…</option>`;
+      if (isNewF) rS.value = "__new"; $("#saRN").style.display = rS.value === "__new" ? "" : "none"; };
+    fS.onchange = paintR; rS.onchange = () => { $("#saRN").style.display = rS.value === "__new" ? "" : "none"; }; paintR();
+    ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+    $("#saX").onclick = () => ov.remove();
+    $("#saGo").onclick = async () => {
+      let rid = rS.value;
+      if (rid === "__new") {
+        const folder = fS.value === "__new" ? $("#saFN").value.trim() : fS.value, label = $("#saRN").value.trim();
+        if (!folder || !label) return toast("Type the " + (!folder ? "folder name" : "new option"));
+        const { data, error } = await sb.rpc("crm_setaside_reason_add", { p_folder: folder, p_label: label });
+        if (error || !data || !data.ok) return toast((error && error.message) || (data && data.error) || "Couldn't add that option");
+        rid = data.id;
+      }
+      const { data, error } = await sb.rpc("crm_customer_setaside_set", { p_customer_id: r0.customer_id, p_reason_id: +rid, p_note: $("#saN").value || null });
+      if (error || !data || !data.ok) return toast((error && error.message) || (data && data.error) || "Not set aside");
+      ov.remove(); toast((r0.customer || "Customer") + " set aside — find them under Set aside"); draw(box, true); badge();
+    };
   }
   // ---------- 🔕 mute Medstock for a customer (team-wide) ----------
   function muteBox(k, box) {

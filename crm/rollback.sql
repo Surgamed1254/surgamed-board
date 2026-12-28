@@ -143,3 +143,10 @@ commit;
 -- 2026-12-28 · Mute Medstock per customer (Today → New in stock → customer ⋯)
 -- Undo: drop function if exists public.crm_source_mute(text, boolean, text, bigint, text, text); drop table if exists public.crm_source_mutes;
 -- Front end: revert arrivals.js to the commit before "Mute Medstock per customer".
+
+-- 2026-12-28 · Set aside folders (Today → New in stock → customer ⋯ → 📁 Set aside…; page setaside.html)
+-- Undo:
+--   select def from crm_backup_fn_20261224 where name = 'crm_new_arrivals@2026-12-28-setaside';  -- run that def to restore crm_new_arrivals
+--   drop function if exists public.crm_setaside_reason_add(text,text,text), public.crm_customer_setaside_set(bigint,bigint,text), public.crm_customer_setaside_restore(bigint),
+--     public.crm_setaside_list(), public.crm_setaside_mark(bigint[],text,text), public.crm_setaside_folder_save(text,text,boolean), public.crm_setaside_reason_hide(bigint);
+--   drop table if exists public.crm_setaside_log, public.crm_customer_setaside, public.crm_setaside_reasons, public.crm_setaside_folders;
