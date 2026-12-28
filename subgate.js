@@ -1,4 +1,5 @@
-/* subgate.js v3 (Board users opens from the lead board More menu, Meir only; signed-in-user bar moved to the bottom right)
+/* subgate.js v4 (per-user access level: "lead board only" users are kept on leads.html)
+   subgate.js v3 (Board users opens from the lead board More menu, Meir only; signed-in-user bar moved to the bottom right)
    subgate.js v2 (full-access flag per user: a full-access user sees everything a manager sees; enforced by the database)
    subgate.js v1 (12/23/26, Meir): second sign-in for shared Microsoft logins on the SurgaMed board.
    When the signed-in Microsoft account (orders@surgamed.com) has board users set up, the page stays covered until one of
@@ -10,7 +11,9 @@
   var SB_URL="https://ecjemcrpbzeocoiwslcu.supabase.co";
   var SB_KEY="sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
   var OWNER="mweinreb@surgamed.com";
-  var TK="sg_sub_token", NM="sg_sub_name", FL="sg_sub_full";
+  var TK="sg_sub_token", NM="sg_sub_name", FL="sg_sub_full", SC="sg_sub_scope";
+  function onLeadBoard(){ return /(^|\/)leads\.html$/i.test(location.pathname); }
+  function scopeBlock(){ showCover('<h3 style="margin:0 0 6px;font-size:18px">Lead board only</h3><div style="color:#5a6b7b;font-size:13.5px;margin-bottom:16px">Your login opens the lead board. This page is not included.</div><button id="sgToLB" style="'+BT+'">Go to the lead board</button><div style="text-align:center;margin-top:10px"><button id="sgOut2" style="'+LK+'">Log out</button></div>'); document.getElementById("sgToLB").onclick=function(){ location.href="leads.html"; }; document.getElementById("sgOut2").onclick=function(){ var t=subTok(); clearSub(); rpc("board_sub_logout",{p_token:t}).catch(function(){}).then(function(){ location.reload(); }); }; }
   window.__sgOwner=function(){ try{ var s=sess(); return !!(s&&s.email===OWNER); }catch(e){ return false; } };
   window.__sgBoardUsers=function(){ if(window.__sgOwner()) adminOpen(); };
   window.__sgFull=function(){ try{ var s=sess(); return !!(s&&/^orders@/.test(s.email)&&subTok()&&(localStorage.getItem(FL)||sessionStorage.getItem(FL))==="1"); }catch(e){ return false; } };
@@ -22,7 +25,7 @@
     return null;
   }
   function subTok(){ try{ return localStorage.getItem(TK)||sessionStorage.getItem(TK)||""; }catch(e){ return ""; } }
-  function clearSub(){ try{ localStorage.removeItem(TK); localStorage.removeItem(NM); localStorage.removeItem(FL); sessionStorage.removeItem(TK); sessionStorage.removeItem(NM); sessionStorage.removeItem(FL); }catch(e){} }
+  function clearSub(){ try{ localStorage.removeItem(TK); localStorage.removeItem(NM); localStorage.removeItem(FL); localStorage.removeItem(SC); sessionStorage.removeItem(SC); sessionStorage.removeItem(TK); sessionStorage.removeItem(NM); sessionStorage.removeItem(FL); }catch(e){} }
   function rpc(fn,args){
     var s=sess(); if(!s) return Promise.reject(new Error("no session"));
     return fetch(SB_URL+"/rest/v1/rpc/"+fn,{method:"POST",headers:{apikey:SB_KEY,Authorization:"Bearer "+s.token,"content-type":"application/json"},body:JSON.stringify(args||{})})
@@ -57,7 +60,8 @@
       document.getElementById("sgGo").disabled=true;
       rpc("board_sub_login",{p_username:u,p_password:p,p_remember:r}).then(function(d){
         if(!d||!d.ok){ loginForm(users,(d&&d.error)||"Could not sign in."); try{document.getElementById("sgU").value=u;}catch(e){} return; }
-        clearSub(); try{ (r?localStorage:sessionStorage).setItem(TK,d.token); (r?localStorage:sessionStorage).setItem(NM,d.name); (r?localStorage:sessionStorage).setItem(FL,d.full?"1":"0"); }catch(e){}
+        clearSub(); try{ (r?localStorage:sessionStorage).setItem(TK,d.token); (r?localStorage:sessionStorage).setItem(NM,d.name); (r?localStorage:sessionStorage).setItem(FL,d.full?"1":"0"); (r?localStorage:sessionStorage).setItem(SC,d.scope||"all"); }catch(e){}
+        if(d.scope==="leadboard"&&!onLeadBoard()){ location.href="leads.html"; return; }
         location.reload();
       }).catch(function(e){ loginForm(users,"Could not reach the server. Try again."); });
     };
@@ -108,7 +112,7 @@
       '<h4 style="margin:16px 0 6px;font-size:14px">Add a user</h4><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">'+
       '<input id="sgAN" placeholder="Name (e.g. Ari)" style="'+IN+';margin:0"><input id="sgAU" placeholder="User name (e.g. ari)" style="'+IN+';margin:0"></div>'+
       '<input id="sgAP" type="password" placeholder="Password (4 or more characters)" autocomplete="new-password" style="'+IN+';margin-top:8px">'+
-      '<div id="sgAE" style="color:#c0392b;font-size:13px;min-height:18px;margin-bottom:6px"></div><button id="sgAGo" style="'+BT+'">Add user</button>');
+      '<label style="font-size:12.5px;font-weight:600">Access</label><select id="sgAS" style="'+IN+'"><option value="all">All board pages (standard access)</option><option value="leadboard">Lead board only</option></select><div id="sgAE" style="color:#c0392b;font-size:13px;min-height:18px;margin-bottom:6px"></div><button id="sgAGo" style="'+BT+'">Add user</button>');
     function E(t,ok){ var e=document.getElementById("sgAE"); if(e){ e.style.color=ok?"#0f7a4d":"#c0392b"; e.textContent=t||""; } }
     function list(){
       rpc("board_sub_admin",{p_op:"list"}).then(function(d){
@@ -117,8 +121,8 @@
         if(!d.users.length){ box.innerHTML='<div style="color:#9aa7b4;font-size:13px">No users yet.</div>'; return; }
         box.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:13px">'+d.users.map(function(u){
           return '<tr style="border-bottom:1px solid #eef1f5"><td style="padding:7px 4px"><b>'+esc(u.name)+'</b> <span style="color:#9aa7b4">('+esc(u.username)+')</span><br><span style="color:#5a6b7b;font-size:11.5px">'+
-            (u.active?"Active":"Turned off")+(u.full?" · FULL ACCESS (sees everything)":" · standard access")+(u.locked?" · locked (wrong tries)":"")+" · "+(u.last_login?("last sign-in "+new Date(u.last_login).toLocaleString()):"never signed in")+" · "+u.devices+" device(s)</span></td>"+
-            '<td style="padding:7px 4px;text-align:right;white-space:nowrap"><button data-a="reset" data-u="'+esc(u.username)+'" style="'+LK+'">Reset password</button><button data-a="'+(u.full?"full_off":"full_on")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.full?"Remove full access":"Give full access")+'</button><button data-a="signout" data-u="'+esc(u.username)+'" style="'+LK+'">Sign out everywhere</button><button data-a="'+(u.active?"disable":"enable")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.active?"Turn off":"Turn on")+'</button></td></tr>';
+            (u.active?"Active":"Turned off")+(u.scope==="leadboard"?" · LEAD BOARD ONLY":(u.full?" · FULL ACCESS (sees everything)":" · standard access"))+(u.locked?" · locked (wrong tries)":"")+" · "+(u.last_login?("last sign-in "+new Date(u.last_login).toLocaleString()):"never signed in")+" · "+u.devices+" device(s)</span></td>"+
+            '<td style="padding:7px 4px;text-align:right;white-space:nowrap"><button data-a="reset" data-u="'+esc(u.username)+'" style="'+LK+'">Reset password</button><button data-a="'+(u.full?"full_off":"full_on")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.full?"Remove full access":"Give full access")+'</button><button data-a="'+(u.scope==="leadboard"?"scope_all":"scope_leadboard")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.scope==="leadboard"?"Allow all pages":"Lead board only")+'</button><button data-a="signout" data-u="'+esc(u.username)+'" style="'+LK+'">Sign out everywhere</button><button data-a="'+(u.active?"disable":"enable")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.active?"Turn off":"Turn on")+'</button></td></tr>';
         }).join("")+'</table>';
         [].forEach.call(box.querySelectorAll("button[data-a]"),function(b){ b.onclick=function(){
           var a=b.getAttribute("data-a"), u=b.getAttribute("data-u");
@@ -130,7 +134,7 @@
     document.getElementById("sgAGo").onclick=function(){
       var n=document.getElementById("sgAN").value.trim(), u=document.getElementById("sgAU").value.trim()||n.toLowerCase().replace(/[^a-z0-9]+/g,""), p=document.getElementById("sgAP").value;
       if(!n||!p){ E("Name and password are needed."); return; }
-      rpc("board_sub_admin",{p_op:"add",p_username:u,p_name:n,p_password:p}).then(function(d){
+      rpc("board_sub_admin",{p_op:"add",p_username:u,p_name:n,p_password:p,p_scope:(document.getElementById("sgAS")||{}).value||"all"}).then(function(d){
         if(!d||!d.ok){ E((d&&d.error)||"Could not add."); return; }
         E("Added "+n+".",true); document.getElementById("sgAN").value=""; document.getElementById("sgAU").value=""; document.getElementById("sgAP").value=""; list();
       }).catch(function(){ E("Could not reach the server."); });
@@ -160,7 +164,7 @@
       if(!t){ decided=true; if(!document.getElementById("sgU")) loginForm(st.users); return; }
       return rpc("board_sub_check",{p_token:t}).then(function(c){
         decided=true;
-        if(c&&c.ok){ hideCover(); var __was=window.__sgFull(); try{ var __st=localStorage.getItem(TK)?localStorage:sessionStorage; __st.setItem(NM,c.name); __st.setItem(FL,c.full?"1":"0"); }catch(e){} userChip(c.name); if(__was!==!!c.full) location.reload(); }
+        if(c&&c.ok){ hideCover(); var __was=window.__sgFull(); try{ var __st=localStorage.getItem(TK)?localStorage:sessionStorage; __st.setItem(NM,c.name); __st.setItem(FL,c.full?"1":"0"); __st.setItem(SC,c.scope||"all"); }catch(e){} userChip(c.name); if(c.scope==="leadboard"&&!onLeadBoard()){ scopeBlock(); return; } if(__was!==!!c.full) location.reload(); }
         else { clearSub(); if(!document.getElementById("sgU")) loginForm(st.users,"Please sign in again."); }
       });
     }).catch(function(e){ tries++; /* expired Microsoft token is refreshed by the page; try again shortly */ });
