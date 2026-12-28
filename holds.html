@@ -1,0 +1,73 @@
+<!doctype html><html><head>
+<script src="theme.js?v=20261228b"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SurgaMed — Holds</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
+<link rel="stylesheet" href="crm.css?v=20261223j">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<style>
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#1a2330;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.chip.on{background:#1f4e78;border-color:#1f4e78;color:#fff}
+html[data-theme="dark"] .chip{background:#17243a;color:#e5edf7;border-color:#33465f}html[data-theme="dark"] .chip.on{background:#2563eb;border-color:#2563eb;color:#fff}
+.k{display:inline-block;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700}
+.k.strong{background:#e0e7ff;color:#3730a3}.k.soft{background:#fef9c3;color:#854d0e}.k.cart{background:#eef4ff;color:#1d4ed8}
+html[data-theme="dark"] .k.strong{background:#1e1b4b;color:#c7d2fe}html[data-theme="dark"] .k.soft{background:#3a3208;color:#fde68a}html[data-theme="dark"] .k.cart{background:#13284a;color:#93c5fd}
+.soonx{color:var(--amb);font-weight:700}
+h2.sec{font-size:15px;margin:18px 0 8px}
+</style></head><body>
+<header></header>
+<div class="ctl">
+  <div class="chips" id="kinds"></div>
+  <select id="scope" style="display:none"><option value="mine">My holds</option><option value="all">Everyone's holds</option></select>
+  <input id="q" type="search" placeholder="Search item, Ref #, customer, note" style="min-width:220px">
+  <span class="mut" id="sum"></span>
+</div>
+<main id="main"><div class="empty">Loading…</div></main>
+<script src="crm-common.js?v=20261228a"></script>
+<script src="holds.js?v=20261228a"></script>
+<script src="arrivals.js?v=20261224e"></script>
+<script src="assistant.js?v=20261222e"></script>
+<script>
+{
+const {sb,esc,money,dshort,toast}=CRM; CRM.header("Holds","holds.html");
+const main=document.getElementById("main"); let U=null,ALL=[],WATCH=[],KIND="all";
+const KINDS=[["all","All"],["strong","🔒 Strong"],["soft","🟡 Soft"],["cart","🛒 In carts"]];
+const left=(d)=>{const h=(new Date(d)-Date.now())/36e5;return h<1?"less than an hour":h<24?Math.round(h)+" hours":Math.round(h/24)+" days";};
+function paintKinds(){document.getElementById("kinds").innerHTML=KINDS.map(([k,l])=>`<button type="button" class="chip${KIND===k?" on":""}" data-k="${k}">${l} <span class="mut">${k==="all"?ALL.length:ALL.filter(h=>h.kind===k).length}</span></button>`).join("");}
+async function load(){
+  const [{data},{data:w}]=await Promise.all([sb.rpc("crm_my_holds",{p_scope:document.getElementById("scope").value}),sb.rpc("crm_my_watches")]);
+  ALL=data||[];WATCH=w||[];paintKinds();render();
+}
+function render(){
+  const q=document.getElementById("q").value.toLowerCase().trim(),all=document.getElementById("scope").value==="all";
+  const rows=ALL.filter(h=>(KIND==="all"||h.kind===KIND)&&(!q||[h.name,h.ref,h.mfg,h.customer,h.note,h.rep].join(" ").toLowerCase().includes(q)));
+  document.getElementById("sum").textContent=`${rows.length} hold${rows.length===1?"":"s"} · ${WATCH.length} on your watch list`;
+  const holds=rows.length?`<div class="box"><table><thead><tr><th>Item</th><th>Hold</th><th>Qty</th><th>Customer &amp; note</th>${all?"<th>Rep</th>":""}<th>Ends</th><th></th></tr></thead><tbody>${rows.map((h,i)=>{const soon=(new Date(h.expires_at)-Date.now())<864e5;return `<tr>
+    <td><b>${esc([h.mfg,h.ref].filter(Boolean).join(" "))}</b><div class="mut">${esc(h.name||"")}</div><div class="mut">${esc(h.account||"")} · ${h.in_stock??"?"} in stock${h.exp&&!/^2099/.test(h.exp)?" · exp "+esc(h.exp):""}${h.price!=null?" · "+money(h.price):""}</div>${h.conflict?`<div class="late">⚠️ ${esc(h.conflict)}</div>`:""}</td>
+    <td><span class="k ${h.kind}">${h.kind==="strong"?"🔒 Strong":h.kind==="soft"?"🟡 Soft":"🛒 Cart"}</span></td>
+    <td>${h.qty}${h.uom?`<div class="mut">${esc(h.uom)}</div>`:""}</td>
+    <td>${esc(h.customer||"")}${h.note?`<div class="mut">${esc(h.note)}</div>`:""}</td>${all?`<td>${esc(h.rep||"")}</td>`:""}
+    <td class="${soon?"soonx":""}" style="white-space:nowrap">${esc(dshort(h.expires_at))}<div class="mut">in ${left(h.expires_at)}</div></td>
+    <td style="white-space:nowrap">${h.kind==="cart"?`<a class="btn" href="inventory.html">Open cart</a>`:`<button class="btn" data-ext="${i}" title="Keep it one more day">+1 day</button> <button class="btn" data-rel="${i}">Release</button>`} <a class="btn" href="inventory.html?q=${encodeURIComponent(h.ref||"")}">Inventory</a></td></tr>`;}).join("")}</tbody></table></div>`
+    :`<div class="empty">No ${KIND==="all"?"":KINDS.find(k=>k[0]===KIND)[1]+" "}holds${q?" match your search":""}. Put something on hold from Inventory with “📌 Hold”.</div>`;
+  const watch=`<h2 class="sec">🔔 Notify me when it comes in <span class="mut" style="font-weight:400">— you get a WhatsApp the moment it's in stock</span> <button class="btn" id="addW" style="margin-left:8px">+ Add a Ref #</button></h2>`+(WATCH.length?`<div class="box"><table><thead><tr><th>Ref #</th><th>Note</th><th>In stock now</th><th>Since</th><th></th></tr></thead><tbody>${WATCH.map((w,i)=>`<tr>
+    <td><b>${esc([w.mfg,w.ref].filter(Boolean).join(" "))}</b></td><td class="mut">${esc(w.note||"")}</td>
+    <td>${(w.stock||[]).length?(w.stock||[]).map(s=>`<div>${s.is_new?'<span class="pill paid">NEW</span> ':""}${esc(s.account)} · <b>${s.quantity}</b>${s.uom?" "+esc(s.uom):""}${s.exp_date&&!/^2099/.test(s.exp_date)?" · exp "+esc(s.exp_date):""}${s.price!=null?" · "+money(s.price):""}</div>`).join(""):'<span class="mut">Not yet</span>'}</td>
+    <td class="mut" style="white-space:nowrap">${esc(dshort(w.created_at))}</td>
+    <td style="white-space:nowrap">${(w.stock||[]).length?`<a class="btn acc" href="inventory.html?q=${encodeURIComponent(w.ref||"")}">Open in Inventory</a> `:""}<button class="btn" data-unw="${i}">Stop</button></td></tr>`).join("")}</tbody></table></div>`:'<div class="empty">Nothing on your watch list. Use 🔔 on any item in Inventory, or add a Ref # here.</div>');
+  main.innerHTML=holds+watch;
+}
+main.addEventListener("click",async e=>{
+  const rel=e.target.closest("[data-rel]"),ext=e.target.closest("[data-ext]"),unw=e.target.closest("[data-unw]");
+  const list=ALL.filter(h=>KIND==="all"||h.kind===KIND).filter(h=>{const q=document.getElementById("q").value.toLowerCase().trim();return !q||[h.name,h.ref,h.mfg,h.customer,h.note,h.rep].join(" ").toLowerCase().includes(q);});
+  if(rel||ext){const h=list[+(rel||ext).dataset[rel?"rel":"ext"]];const {data}=await sb.rpc("crm_hold_change",{p_kind:h.kind==="soft"?"soft":"hard",p_id:h.id,p_action:rel?"release":"extend",p_days:1});toast(data&&data.ok?(rel?"Hold released":"Kept one more day"):"Not changed");return load();}
+  if(unw){const w=WATCH[+unw.dataset.unw];await sb.rpc("crm_watch_remove",{p_id:w.id});toast("Stopped watching "+(w.ref||""));return load();}
+  if(e.target.closest("#addW"))return HOLDS.watch({},load);
+});
+document.getElementById("kinds").addEventListener("click",e=>{const b=e.target.closest("[data-k]");if(b){KIND=b.dataset.k;paintKinds();render();}});
+document.getElementById("q").oninput=render;document.getElementById("scope").onchange=load;
+(async()=>{U=await CRM.start(main);if(!U)return;
+  const {data:full}=await sb.rpc("crm_can_see_all");if(full)document.getElementById("scope").style.display="";
+  await load();})();
+}
+</script></body></html>

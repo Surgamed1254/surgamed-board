@@ -264,7 +264,7 @@ window.CART = (function () {
         <input id="cs" placeholder="Search your customers by name, company or email" autocomplete="off"><div id="sug"></div>
         <div class="row"><div><label>Customer email (required)</label><input id="ce" type="email" value="${esc(f.email)}"></div><div><label>Customer name</label><input id="cn" value="${esc(f.name)}"></div></div>
         ${c.items.length ? `<h3 style="margin-bottom:4px">Invoice address <span class="mut" style="font-weight:400;font-size:12px">(bill-to on the PayPal invoice — check or edit it)</span></h3>
-          <div class="row" style="align-items:center;margin:0 0 4px"><button class="btn" id="billFill" type="button" title="Fill with the address from this customer's most recent order">↻ Use last order's address</button><span class="mut" id="billFrom" style="font-size:12px">${esc(f.billFrom || "")}</span><button class="btn" id="billClear" type="button" style="margin-left:auto">Clear</button></div>
+          <div class="row" style="align-items:center;margin:0 0 4px"><button class="btn" id="billFill" type="button" title="Fill with the address from this customer's most recent order">↻ Use last order's address</button><span class="mut" id="billFrom" style="font-size:12px">${esc(f.billFrom || "")}</span><button class="btn" id="billSave" type="button" style="margin-left:auto" title="Save this billing / ship-to address on the customer so it fills in next time">💾 Save to customer</button><button class="btn" id="billClear" type="button">Clear</button></div>
           ${addrFields("b", f.bill)}
           <label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="shipSame" ${f.shipSame !== false ? "checked" : ""} style="width:auto;margin:0"> Ship to the same address</label>
           ${f.shipSame === false ? `<h3 style="margin:8px 0 4px">Ship-to address</h3>${addrFields("s", f.ship)}` : ""}
@@ -293,10 +293,18 @@ window.CART = (function () {
     const f = c.form; f.bill = f.bill || {};
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email || "")) { if (force) toast("Enter the customer's email first."); return; }
     if (!force && f.bill.address_line_1) return;
-    const { data } = await sb.rpc("crm_customer_last_address", { p_email: f.email });
-    if (!data || !data.address_line_1) { f.billFrom = "No address on file for this customer — type it in."; save(); draw(); return; }
-    f.bill = { name: data.name || f.name || "", company: data.company || "", address_line_1: data.address_line_1 || "", address_line_2: data.address_line_2 || "", city: data.city || "", state: data.state || "", postal_code: data.postal_code || "", country_code: data.country_code || "US" };
-    f.billFrom = "Filled from the last order" + (data.date ? " (" + CRM.dshort(data.date) + ")" : "") + " — check it before sending.";
+    const { data: dft } = await sb.rpc("crm_customer_invoice_defaults", { p_email: f.email });
+    const pick = (a) => ({ name: a.name || f.name || "", company: a.company || "", address_line_1: a.address_line_1 || "", address_line_2: a.address_line_2 || "", city: a.city || "", state: a.state || "", postal_code: a.postal_code || "", country_code: a.country_code || "US" });
+    f.custId = dft && dft.customer_id || null;
+    const pr = dft && dft.profile, last = dft && dft.last_address;
+    if (pr && pr.bill && pr.bill.address_line_1) {
+      f.bill = pick(pr.bill); f.shipSame = pr.ship_same !== false; if (!f.shipSame && pr.ship && pr.ship.address_line_1) f.ship = pick(pr.ship);
+      const how = [pr.carrier && (pr.carrier + (pr.service ? " " + pr.service : "")), pr.who_pays === "customer" && ("on their account" + (pr.ship_account ? " #" + pr.ship_account : "")), pr.pay_method && ("pays by " + pr.pay_method)].filter(Boolean).join(" · ");
+      if (!f.note && (pr.carrier || pr.ship_account)) f.note = "Ships " + [pr.carrier, pr.service].filter(Boolean).join(" ") + (pr.who_pays === "customer" && pr.ship_account ? " on account #" + pr.ship_account : "");
+      f.billFrom = "Filled from this customer's saved details" + (how ? " (" + how + ")" : "") + ".";
+    } else if (last && last.address_line_1) {
+      f.bill = pick(last); f.billFrom = "Filled from the last order" + (last.date ? " (" + CRM.dshort(last.date) + ")" : "") + " — check it before sending.";
+    } else { f.billFrom = "No address on file for this customer — type it in."; }
     save(); draw();
   }
   function wire(d, c) {
@@ -317,6 +325,12 @@ window.CART = (function () {
     if ($("#shipSame")) $("#shipSame").onchange = () => { keep(); if (!c.form.shipSame && !c.form.ship.address_line_1) c.form.ship = { ...c.form.bill }; save(); draw(); };
     if ($("#billFill")) $("#billFill").onclick = () => { keep(); fillAddr(c, true); };
     if ($("#billClear")) $("#billClear").onclick = () => { keep(); c.form.bill = {}; c.form.billFrom = ""; save(); draw(); };
+    if ($("#billSave")) $("#billSave").onclick = async () => { keep(); const f = c.form;
+      if (!f.bill || !f.bill.address_line_1) return toast("Enter the address first.");
+      if (!f.custId) { const { data: dft } = await sb.rpc("crm_customer_invoice_defaults", { p_email: f.email }); f.custId = dft && dft.customer_id || null; }
+      if (!f.custId) return toast("This email isn't a customer on the board yet — the address goes on the invoice, but can't be saved.");
+      const { data, error } = await sb.rpc("crm_customer_profile_save", { p_customer_id: f.custId, p: { bill: f.bill, ship: f.shipSame !== false ? {} : f.ship, ship_same: f.shipSame !== false } });
+      toast(data && data.ok ? "Saved on the customer — it fills in next time" : ((error && error.message) || (data && data.error) || "Not saved")); };
     d.querySelectorAll("#ce,#cn,#fn,[data-s],[data-b]").forEach(el => el.onchange = () => { keep(); if (el.id === "cn") setTimeout(draw, 0); const t = d.querySelector(".tab.on"); if (t) t.textContent = label(c, S.carts.indexOf(c)) + " · " + c.items.length; if (el.id === "ce" || el.id === "cn") { sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email || null }).then(changed); priceCtx(c).then(() => paintPh(c)); } if (el.id === "ce") fillAddr(c, false); });
     if ($("#fs")) ["#fs", "#fd"].forEach(s => $(s).onchange = () => { keep(); draw(); });
     let tm; $("#cs").oninput = e => { clearTimeout(tm); tm = setTimeout(() => findCust(e.target.value, d, c), 300); };
@@ -330,7 +344,7 @@ window.CART = (function () {
     const box = d.querySelector("#sug"); q = q.trim().replace(/[,%()*"]/g, " "); if (q.length < 2) { box.innerHTML = ""; box.className = ""; return; }
     const { data } = await sb.from("customers").select("id,name,company,email").is("deleted_at", null).not("email", "is", null).or(["name", "company", "email"].map(x => `${x}.ilike.%${q}%`).join(",")).limit(8);
     box.className = (data || []).length ? "sug" : ""; box.innerHTML = (data || []).map((x, i) => `<div data-i="${i}"><b>${esc(x.name || x.email)}</b> <span class="mut">${esc(x.company || "")} · ${esc(x.email)}</span></div>`).join("");
-    box.querySelectorAll("[data-i]").forEach(el => el.onclick = () => { const x = data[+el.dataset.i]; c.form.email = x.email; c.form.name = x.name || x.company || ""; c.form.bill = {}; c.form.billFrom = ""; save(); draw(); fillAddr(c, false); priceCtx(c).then(() => paintPh(c)); sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email }).then(changed); });
+    box.querySelectorAll("[data-i]").forEach(el => el.onclick = () => { const x = data[+el.dataset.i]; c.form.email = x.email; c.form.name = x.name || x.company || ""; c.form.bill = {}; c.form.billFrom = ""; c.form.custId = x.id; save(); draw(); fillAddr(c, false); priceCtx(c).then(() => paintPh(c)); sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email }).then(changed); });
   }
   function check(c) {
     if (!c.items.length) return "The cart is empty.";
