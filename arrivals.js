@@ -9,7 +9,9 @@ window.ARRIVALS = (function () {
   let MUTED = new Map(), SHOWMUTED = false, MUTES_AT = 0;
   const ckey = (r) => String(r.customer_id || r.customer);
   const isMuted = (r) => MUTED.has(ckey(r) + "|" + r.account);
-  const shown = (r) => !HIDE.has(r.account) && (SHOWMUTED || !isMuted(r));
+  let CH = (() => { try { return localStorage.getItem("arr.ch") || "all"; } catch (_e) { return "all"; } })();
+  const chOk = (r) => CH === "all" || (CH === "email" ? r.channel === "email" : CH === "whatsapp" ? r.channel === "whatsapp" : true);
+  const shown = (r) => chOk(r) && !HIDE.has(r.account) && (SHOWMUTED || !isMuted(r));
   async function loadMutes(force) {
     if (!force && Date.now() - MUTES_AT < 60000) return;
     const { data } = await sb.from("crm_source_mutes").select("customer_key,source,note,muted_by,muted_at");
@@ -65,6 +67,7 @@ window.ARRIVALS = (function () {
       <span class="arr-bar">
         <select id="arrScope" title="Show only your customers' requests, or every rep's"><option value="mine">My customers</option><option value="all">Everyone's (all reps)</option></select>
         <select id="arrMode" title="Which matches to show"><option value="both">New arrivals + new requests</option><option value="new">Only stock that just came in</option><option value="stock">Everything in stock (by request date)</option></select>
+        <select id="arrCh" title="Where the customer asked"><option value="all">All requests</option><option value="email">✉️ Email requests</option><option value="whatsapp">💬 WhatsApp requests</option></select>
         <select id="arrDays" title="Period"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="3650">All time</option></select>
         <details class="dd" id="arrFilt"><summary class="btn">Inventories <span id="arrFiltN"></span> ▾</summary><div class="ddm">${SRCS.map(([v, l]) => `<label class="ddi"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"}> ${l} <b data-srcn="${v}" class="mut"></b></label>`).join("")}</div></details>
         <details class="dd"><summary class="btn" title="More">⋯</summary><div class="ddm ddr"><button class="ddi" id="arrColl">Collapse / expand all customers</button><button class="ddi" id="arrAll">Mark everything shown as seen</button><label class="ddi"><input type="checkbox" id="arrShowMuted"> Show muted Medstock items</label></div></details>
@@ -73,6 +76,8 @@ window.ARRIVALS = (function () {
     const md = box.querySelector("#arrMode"); md.value = MODE;
     if (![...dy.options].some((o) => o.value === String(DAYS))) DAYS = 14;
     sc.value = SCOPE; dy.value = String(DAYS);
+    const chs = box.querySelector("#arrCh"); chs.value = CH;
+    chs.onchange = () => { CH = chs.value; try { localStorage.setItem("arr.ch", CH); } catch (_e) { } draw(box, false); badge(); };
     md.onchange = () => { MODE = md.value; try { localStorage.setItem("arr.mode", MODE); } catch (_e) { } draw(box, true); };
     box.querySelector("#arrColl").onclick = () => { const keys = [...box.querySelectorAll("[data-ck]")].map((e) => e.dataset.ck); const allColl = keys.length && keys.every((k) => COLL.has(k)); keys.forEach((k) => allColl ? COLL.delete(k) : COLL.add(k)); saveColl(); draw(box, false); };
     sc.onchange = () => { SCOPE = sc.value; draw(box, true); }; // not remembered: every visit starts on My customers
@@ -85,13 +90,18 @@ window.ARRIVALS = (function () {
   async function draw(box, reload) {
     const body = box.querySelector("#arrBody");
     if (reload) { body.innerHTML = '<div class="mut">Loading…</div>'; try { await load(); } catch (e) { body.innerHTML = `<div class="mut">${esc(e.message)}</div>`; return; } }
-    const ROWSV = DATA.filter(shown), hid = DATA.length - ROWSV.length, mutedN = SHOWMUTED ? 0 : DATA.filter((r) => !HIDE.has(r.account) && isMuted(r)).length;
+    const ROWSV = DATA.filter(shown), hid = DATA.filter(chOk).length - ROWSV.length, mutedN = SHOWMUTED ? 0 : DATA.filter((r) => !HIDE.has(r.account) && isMuted(r)).length;
+    { const chs = box.querySelector("#arrCh"); if (chs) { const vis = (r) => !HIDE.has(r.account) && (SHOWMUTED || !isMuted(r));
+      const cnt = { all: DATA.filter(vis).length, email: DATA.filter((r) => vis(r) && r.channel === "email").length, whatsapp: DATA.filter((r) => vis(r) && r.channel === "whatsapp").length };
+      const lab = { all: "All requests", email: "✉️ Email requests", whatsapp: "💬 WhatsApp requests" };
+      [...chs.options].forEach((o) => o.textContent = lab[o.value] + " (" + cnt[o.value] + ")"); } }
     box.querySelectorAll("[data-srcn]").forEach((el) => { const n = DATA.filter((r) => r.account === el.dataset.srcn).length; el.textContent = "(" + n + ")"; });
     const fn = box.querySelector("#arrFiltN"); if (fn) fn.textContent = HIDE.size ? "(" + (SRCS.length - HIDE.size) + " of " + SRCS.length + ")" : "";
     const fresh = ROWSV.filter((r) => !r.seen).length;
     box.querySelector("#arrSum").textContent = ROWSV.length || hid ? `${fresh} new · ${ROWSV.length} match${ROWSV.length === 1 ? "" : "es"}${hid - mutedN > 0 ? ` · ${hid - mutedN} hidden by the inventory filter` : ""}${mutedN ? ` · ${mutedN} Medstock muted` : ""}` : "";
     if (!ROWSV.length && hid) { body.innerHTML = `<div class="empty">All ${hid} match${hid === 1 ? " is" : "es are"} hidden — from inventories you've unticked${mutedN ? " or Medstock items muted for those customers (⋯ → Show muted Medstock items)" : ""}.</div>`; return; }
     if (!DATA.length) { body.innerHTML = `<div class="empty">Nothing for ${SCOPE === "all" ? "anyone's" : "your"} customers' requests in this period. When we have stock that matches a Ref # a customer asked about, it shows up here (items you marked Done stay off until new stock comes in).</div>`; return; }
+    if (!ROWSV.length && CH !== "all") { body.innerHTML = `<div class="empty">No ${CH === "email" ? "email" : "WhatsApp"} requests match stock in this period. Try “All requests” or a longer period.</div>`; return; }
     const groups = new Map();
     for (const r of ROWSV) { const k = (r.customer_id || "x") + "|" + r.customer; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
     const dm = (r) => r.account !== "Medstock" ? 1 : 0;
