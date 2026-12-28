@@ -139,3 +139,7 @@ commit;
 -- update crm_job_settings set value = value || '{"enabled": false}' where key = 'wa_want_extract';   -- pause instead of removing
 -- do $$ declare d text; begin select def into d from crm_backup_fn_20261224 where name = 'set_want_thread_keys'; execute d; end $$;
 -- drop function if exists public.wa_want_extract_candidates(integer); drop function if exists public.crm_notify_owner(text);
+
+-- 2026-12-28 · Mute Medstock per customer (Today → New in stock → customer ⋯)
+-- Undo: drop function if exists public.crm_source_mute(text, boolean, text, bigint, text, text); drop table if exists public.crm_source_mutes;
+-- Front end: revert arrivals.js to the commit before "Mute Medstock per customer".
