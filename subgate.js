@@ -1,4 +1,5 @@
-/* subgate.js v5 (look-up only access: lead board only AND read-only; writes are blocked in the page and by the database)
+/* subgate.js v6 (owner can delete a board user)
+   subgate.js v5 (look-up only access: lead board only AND read-only; writes are blocked in the page and by the database)
    subgate.js v4 (per-user access level: "lead board only" users are kept on leads.html)
    subgate.js v3 (Board users opens from the lead board More menu, Meir only; signed-in-user bar moved to the bottom right)
    subgate.js v2 (full-access flag per user: a full-access user sees everything a manager sees; enforced by the database)
@@ -144,11 +145,12 @@
         box.innerHTML='<table style="width:100%;border-collapse:collapse;font-size:13px">'+d.users.map(function(u){
           return '<tr style="border-bottom:1px solid #eef1f5"><td style="padding:7px 4px"><b>'+esc(u.name)+'</b> <span style="color:#9aa7b4">('+esc(u.username)+')</span><br><span style="color:#5a6b7b;font-size:11.5px">'+
             (u.active?"Active":"Turned off")+(u.scope==="lookup"?" · LEAD BOARD ONLY, READ-ONLY":u.scope==="leadboard"?" · LEAD BOARD ONLY":(u.full?" · FULL ACCESS (sees everything)":" · standard access"))+(u.locked?" · locked (wrong tries)":"")+" · "+(u.last_login?("last sign-in "+new Date(u.last_login).toLocaleString()):"never signed in")+" · "+u.devices+" device(s)</span></td>"+
-            '<td style="padding:7px 4px;text-align:right;white-space:nowrap"><button data-a="reset" data-u="'+esc(u.username)+'" style="'+LK+'">Reset password</button><button data-a="'+(u.full?"full_off":"full_on")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.full?"Remove full access":"Give full access")+'</button><button data-a="'+(u.scope==="all"?"scope_leadboard":"scope_all")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.scope==="all"?"Lead board only":"Allow all pages")+'</button><button data-a="'+(u.scope==="lookup"?"scope_leadboard":"scope_lookup")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.scope==="lookup"?"Allow changes":"Make read-only")+'</button><button data-a="signout" data-u="'+esc(u.username)+'" style="'+LK+'">Sign out everywhere</button><button data-a="'+(u.active?"disable":"enable")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.active?"Turn off":"Turn on")+'</button></td></tr>';
+            '<td style="padding:7px 4px;text-align:right;white-space:nowrap"><button data-a="reset" data-u="'+esc(u.username)+'" style="'+LK+'">Reset password</button><button data-a="'+(u.full?"full_off":"full_on")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.full?"Remove full access":"Give full access")+'</button><button data-a="'+(u.scope==="all"?"scope_leadboard":"scope_all")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.scope==="all"?"Lead board only":"Allow all pages")+'</button><button data-a="'+(u.scope==="lookup"?"scope_leadboard":"scope_lookup")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.scope==="lookup"?"Allow changes":"Make read-only")+'</button><button data-a="signout" data-u="'+esc(u.username)+'" style="'+LK+'">Sign out everywhere</button><button data-a="'+(u.active?"disable":"enable")+'" data-u="'+esc(u.username)+'" style="'+LK+'">'+(u.active?"Turn off":"Turn on")+'</button><button data-a="delete" data-u="'+esc(u.username)+'" data-n="'+esc(u.name)+'" style="'+LK+';color:#c0392b">Delete</button></td></tr>';
         }).join("")+'</table>';
         [].forEach.call(box.querySelectorAll("button[data-a]"),function(b){ b.onclick=function(){
           var a=b.getAttribute("data-a"), u=b.getAttribute("data-u");
           if(a==="reset"){ resetPw(u,list); return; }
+          if(a==="delete"&&!confirm("Delete the user "+(b.getAttribute("data-n")||u)+" ("+u+")? They will be signed out and the login is removed for good.")) return;
           rpc("board_sub_admin",{p_op:a,p_username:u}).then(function(){ list(); });
         }; });
       }).catch(function(){ var box=document.getElementById("sgAL"); if(box) box.textContent="Could not reach the server."; });
