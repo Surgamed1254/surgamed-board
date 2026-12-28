@@ -58,7 +58,7 @@ function render(){
       <label style="font-size:13px"><input type="checkbox" id="selAll" ${sel.length&&sel.length===R.length?"checked":""}> Select all</label>
       <span class="mut" style="font-size:12px">${sel.length} selected</span><span style="flex:1"></span>
       <button class="btn" id="dl" ${sel.length?"":"disabled"}>📥 Download list</button>
-      <button class="btn" id="fw" ${sel.length?"":"disabled"} title="${f&&f.forward_to?"Opens an email to "+esc(f.forward_to)+" with these customers":"Opens an email with these customers"}">✉️ Email to ${f&&f.forward_to?esc(f.forward_to.split("@")[0]):"…"}</button>
+      <button class="btn" id="fw" ${sel.length?"":"disabled"} title="Email the full breakdown (details, every open request, purchase history) with an Excel attached">✉️ Email full list${f&&f.forward_to?" to "+esc(f.forward_to.split("@")[0]):""}</button>
       <button class="btn acc" id="ho" ${sel.length?"":"disabled"}>✓ Mark handed over</button></div>`:"")
    +(R.length?`<table class="tbl"><thead><tr>${FULL?"<th></th>":""}<th>Customer</th><th>Folder · reason</th><th>Set aside by</th><th>History</th><th>Status</th><th></th></tr></thead><tbody>${R.map(r=>`<tr>
       ${FULL?`<td><input type="checkbox" data-sel="${r.id}" ${SEL.has(r.id)?"checked":""}></td>`:""}
@@ -66,7 +66,7 @@ function render(){
       <td>${esc(fol(r.folder).emoji+" "+r.folder)}<div class="mut">${esc(r.reason)}</div>${r.note?`<div class="mut">“${esc(r.note)}”</div>`:""}</td>
       <td>${esc(r.set_by_name||"")}<div class="mut">${dshort(r.set_at)}</div></td>
       <td><span class="mut">${r.orders_count||0} order${r.orders_count==1?"":"s"}${Number(r.lifetime_spend)?" · "+money(r.lifetime_spend):""}${r.last_purchase_at?" · last "+dshort(r.last_purchase_at):""}<br>${r.open_requests||0} open request${r.open_requests==1?"":"s"}${r.assigned_rep?" · rep "+esc(r.assigned_rep):""}</span></td>
-      <td>${r.status==="handed_over"?`<span class="st done">Handed over</span><div class="mut">${r.handed_over_to?esc(r.handed_over_to)+" · ":""}${dshort(r.handed_over_at)}</div>`:`<span class="st">Waiting</span>`}</td>
+      <td>${r.status==="handed_over"?`<span class="st done">Handed over</span><div class="mut">${r.handed_over_to?esc(r.handed_over_to)+" · ":""}${dshort(r.handed_over_at)}</div>`:`<span class="st">Waiting</span>`}${r.forwarded_at?`<div class="mut">✉️ emailed ${dshort(r.forwarded_at)}</div>`:""}</td>
       <td style="white-space:nowrap">${FULL&&r.status==="handed_over"?`<button class="btn" data-undo="${r.id}">Undo</button> `:""}<button class="btn" data-restore="${r.id}" title="Put them back on the reps' New in stock list">↩ Bring back</button></td></tr>`).join("")}</tbody></table>`
      :`<div class="empty">${ALL.length?"Nothing here with these filters.":"Nobody set aside yet. On Today → New in stock, use ⋯ on a customer → 📁 Set aside…"}</div>`);
   wire(R);
@@ -86,12 +86,74 @@ function wire(R){
     const q=(v)=>{v=v==null?"":String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
     const csv=[head].concat(P.map(r=>[cname(r),r.name,r.email,r.phone,r.country,r.folder,r.reason,r.note,r.set_by_name,String(r.set_at||"").slice(0,10),r.orders_count,r.lifetime_spend,r.last_purchase_at,r.open_requests,r.assigned_rep])).map(a=>a.map(q).join(",")).join("\r\n");
     const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+csv],{type:"text/csv"}));a.download="SurgaMed set aside - "+(FOLDER==="all"?"all":FOLDER)+" "+new Date().toISOString().slice(0,10)+".csv";a.click();});
-  $("#fw")&&($("#fw").onclick=()=>{const P=picked(),f=FOLDER==="all"?{}:fol(FOLDER);
-    const body="Hi,\n\nHere are "+P.length+" customer"+(P.length===1?"":"s")+" for you to take over:\n\n"+P.map(r=>"• "+cname(r)+(r.name&&r.company?" ("+r.name+")":"")+"\n   "+[r.email,r.phone,r.country].filter(Boolean).join(" · ")+(r.note?"\n   Note: "+r.note:"")+(r.open_requests?"\n   "+r.open_requests+" open request(s) with us":"")).join("\n\n")+"\n\nThanks,\n";
-    location.href="mailto:"+encodeURIComponent(f.forward_to||"")+"?subject="+encodeURIComponent("Customers to hand over"+(FOLDER!=="all"?" – "+FOLDER:""))+"&body="+encodeURIComponent(body);});
+  $("#fw")&&($("#fw").onclick=()=>emailBox(picked()));
   $("#ho")&&($("#ho").onclick=async()=>{const P=picked(),f=FOLDER==="all"?{}:fol(FOLDER);const {data,error}=await sb.rpc("crm_setaside_mark",{p_ids:P.map(r=>r.id),p_status:"handed_over",p_to:f.forward_to||null});if(error||!data||!data.ok)return toast((error&&error.message)||(data&&data.error)||"Not changed");SEL.clear();toast(data.n+" marked handed over");await load();});
 }
 const confirmBox=true;
+// ---------- ✉️ email the full breakdown (summary in the email + Excel attached), from your own mailbox via board-actions send_list ----------
+const FN="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/board-actions";
+let XP=null;function xlsxLib(){if(window.XLSX)return Promise.resolve(window.XLSX);if(!XP)XP=new Promise((res,rej)=>{const s=document.createElement("script");s.src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js";s.onload=()=>res(window.XLSX);s.onerror=()=>rej(new Error("Couldn't load the Excel tool"));document.head.appendChild(s);});return XP;}
+const nm=(c)=>c.company||c.name||c.email||c.phone||"Customer";
+function summaryText(B,folder){
+  const lines=["Hi,","",`Here ${B.length===1?"is 1 customer":"are "+B.length+" customers"} for you to take over${folder&&folder!=="all"?" ("+folder+")":""}. The attached Excel has the full breakdown: contact details, every open request and their purchase history with us.`,""];
+  B.forEach((c,i)=>{
+    lines.push(`${i+1}. ${nm(c)}${c.company&&c.name?" — "+c.name:""}`);
+    const contact=[c.email,c.phone,c.country].filter(Boolean).join(" · ");if(contact)lines.push("   "+contact);
+    lines.push(`   Why: ${c.folder} — ${c.reason}${c.note?" ("+c.note+")":""}`);
+    lines.push(`   History: ${c.orders_count||c.purchases.length||0} order${(c.orders_count||c.purchases.length)==1?"":"s"}${Number(c.lifetime_spend)?", "+money(c.lifetime_spend)+" total":""}${c.last_purchase_at?", last on "+c.last_purchase_at:""}`);
+    if(c.requests.length){const top=c.requests.slice(0,8).map(r=>[r.mfg,r.ref].filter(Boolean).join(" ")+(r.qty?" ×"+r.qty:"")).filter(Boolean);
+      lines.push(`   ${c.requests.length} open request${c.requests.length===1?"":"s"}: ${top.join(", ")}${c.requests.length>8?", … (all in the Excel)":""}`);}
+    lines.push("");});
+  lines.push("Thanks,");return lines.join("\n");
+}
+async function buildXlsx(B,folder){
+  const X=await xlsxLib();const wb=X.utils.book_new();
+  const hs={font:{bold:true,color:{rgb:"FFFFFF"}},fill:{fgColor:{rgb:"1F4E78"}},alignment:{vertical:"center"}};
+  const sheet=(name,head,rows,w)=>{const ws=X.utils.aoa_to_sheet([head].concat(rows));head.forEach((_,i)=>{const a=X.utils.encode_cell({r:0,c:i});if(ws[a])ws[a].s=hs;});ws["!cols"]=w.map(x=>({wch:x}));ws["!autofilter"]={ref:ws["!ref"]};ws["!freeze"]={xSplit:0,ySplit:1};X.utils.book_append_sheet(wb,ws,name);};
+  sheet("Customers",["Customer","Contact","Email","Phone","Country","Folder","Reason","Note","Set aside by","Set aside on","Orders","Lifetime spend","First purchase","Last purchase","Open requests","Our rep"],
+    B.map(c=>[nm(c),c.company?c.name||"":"",c.email||"",c.phone||"",c.country||"",c.folder,c.reason,c.note||"",c.set_by_name||"",String(c.set_at||"").slice(0,10),c.orders_count||c.purchases.length||0,Number(c.lifetime_spend)||0,c.first_purchase_at||"",c.last_purchase_at||"",c.requests.length,c.assigned_rep||""]),[28,20,30,16,10,12,32,30,16,12,8,14,13,13,12,16]);
+  sheet("Open requests",["Customer","Manufacturer","Ref #","What they asked for","Qty","Max price","In-date only","Asked on","Asked by"],
+    B.flatMap(c=>c.requests.map(r=>[nm(c),r.mfg||"",r.ref||"",r.asked||"",r.qty||"",r.max_price||"",r.in_date_only?"Yes":"",r.asked_on||"",r.channel==="whatsapp"?"WhatsApp":r.channel==="email"?"Email":(r.channel||"")])),[26,18,18,50,6,10,10,12,10]);
+  sheet("Purchase history",["Customer","Date","Item","Qty","Price","Order #","Rep","Source"],
+    B.flatMap(c=>c.purchases.map(p=>[nm(c),p.date||"",p.item||"",p.qty||"",p.price==null?"":Number(p.price),p.order||"",p.rep||"",p.source||""])),[26,12,60,6,10,22,16,12]);
+  const b64=X.write(wb,{type:"base64",bookType:"xlsx"});
+  return {b64,name:"SurgaMed customers to hand over"+(folder&&folder!=="all"?" - "+folder:"")+" "+new Date().toLocaleDateString("en-CA")+".xlsx"};
+}
+async function emailBox(P){
+  if(!P.length)return;document.getElementById("emOv")?.remove();
+  const f=FOLDER==="all"?{}:fol(FOLDER);
+  const ov=document.createElement("div");ov.id="emOv";ov.style.cssText="position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:40px 10px;overflow:auto";
+  ov.innerHTML=`<div class="box" style="width:min(680px,100%);padding:16px 18px;margin:0"><h3 style="margin:0 0 6px">✉️ Email ${P.length} customer${P.length===1?"":"s"} — full breakdown</h3><div class="mut" id="emLoad">Gathering their requests and purchase history…</div></div>`;
+  document.body.appendChild(ov);ov.onclick=(e)=>{if(e.target===ov)ov.remove();};
+  const {data:B,error}=await sb.rpc("crm_setaside_breakdown",{p_ids:P.map(r=>r.id)});
+  if(error||!B){ov.querySelector("#emLoad").textContent=(error&&error.message)||"Couldn't load the details.";return;}
+  let X;try{X=await buildXlsx(B,FOLDER);}catch(e){ov.querySelector("#emLoad").textContent=e.message;return;}
+  const nReq=B.reduce((a,c)=>a+c.requests.length,0),nP=B.reduce((a,c)=>a+c.purchases.length,0);
+  const box=ov.querySelector(".box");
+  box.innerHTML=`<h3 style="margin:0 0 6px">✉️ Email ${B.length} customer${B.length===1?"":"s"} — full breakdown</h3>
+    <div class="mut" style="font-size:13px;margin-bottom:8px">📎 <a href="#" id="emDl">${esc(X.name)}</a> — 3 tabs: Customers, Open requests (${nReq}), Purchase history (${nP})</div>
+    <label style="display:block;font-size:12px;font-weight:700;margin:6px 0 3px">To</label><input id="emTo" type="email" value="${esc(f.forward_to||"")}" placeholder="name@company.com (up to 10, separated by commas)" style="width:100%;box-sizing:border-box">
+    <label style="display:block;font-size:12px;font-weight:700;margin:6px 0 3px">Cc</label><input id="emCc" placeholder="optional" style="width:100%;box-sizing:border-box">
+    ${CRM.isMgr?`<label style="display:block;font-size:12px;font-weight:700;margin:6px 0 3px">From</label><select id="emFrom" style="width:100%"><option value="me">My mailbox (${esc((CRM.ME||"").toLowerCase())})</option><option value="orders@surgamed.com">orders@surgamed.com</option></select>`:""}
+    <label style="display:block;font-size:12px;font-weight:700;margin:6px 0 3px">Subject</label><input id="emSub" value="${esc("Customers to hand over"+(FOLDER!=="all"?" – "+FOLDER:"")+" ("+B.length+")")}" style="width:100%;box-sizing:border-box">
+    <label style="display:block;font-size:12px;font-weight:700;margin:6px 0 3px">Message</label><textarea id="emTxt" rows="14" style="width:100%;box-sizing:border-box;font:13px/1.45 system-ui,sans-serif">${esc(summaryText(B,FOLDER))}</textarea>
+    <div id="emMsg" style="margin-top:6px"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" id="emX">Cancel</button><button class="btn acc" id="emGo">Send</button></div>`;
+  const $=(q)=>box.querySelector(q);
+  $("#emX").onclick=()=>ov.remove();
+  $("#emDl").onclick=(e)=>{e.preventDefault();const a=document.createElement("a");a.href="data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,"+X.b64;a.download=X.name;a.click();};
+  $("#emGo").onclick=async()=>{
+    const to=$("#emTo").value.trim();if(!to){$("#emMsg").innerHTML='<span class="mut" style="color:#b91c1c">Enter who it goes to.</span>';return;}
+    $("#emGo").disabled=true;$("#emMsg").innerHTML='<span class="mut">Sending…</span>';
+    const {data:{session}}=await sb.auth.getSession();if(!session){$("#emMsg").innerHTML='<span class="mut" style="color:#b91c1c">Your sign-in expired — reload the page.</span>';return;}
+    const r=await fetch(FN,{method:"POST",headers:{Authorization:"Bearer "+session.access_token,"content-type":"application/json"},
+      body:JSON.stringify({op:"send_list",to,cc:$("#emCc").value.trim(),from:$("#emFrom")?$("#emFrom").value:"me",subject:$("#emSub").value,text:$("#emTxt").value,filename:X.name,b64:X.b64,rows:B.length,scope:"set-aside handover"})});
+    const d=await r.json().catch(()=>({}));
+    if(!d.ok){$("#emGo").disabled=false;$("#emMsg").innerHTML=`<span class="mut" style="color:#b91c1c">${esc(d.error||"Sending failed.")}</span>`;return;}
+    await sb.rpc("crm_setaside_forwarded",{p_ids:B.map(c=>c.id),p_to:(d.to||[to]).join(", ")});
+    ov.remove();toast("Sent to "+(d.to||[to]).join(", ")+" from "+(d.from||"your mailbox")+" — tick them and Mark handed over when they're taken");await load();
+  };
+}
 async function load(){
   const [{data},{data:f},{data:r}]=await Promise.all([sb.rpc("crm_setaside_list"),sb.from("crm_setaside_folders").select("*").order("sort"),sb.from("crm_setaside_reasons").select("id,folder,label,sort").eq("active",true).order("sort")]);
   ALL=data||[];FOLDERS=f||[];REASONS=r||[];if(FOLDER!=="all"&&!FOLDERS.some(x=>x.folder===FOLDER))FOLDER="all";paintFolders();render();
