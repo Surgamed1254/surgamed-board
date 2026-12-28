@@ -28,24 +28,43 @@ window.ARRIVALS = (function () {
       #arrivalsBox .pill.paid{background:#dcfce7;color:#15803d}#arrivalsBox .pill.gray{background:#f1f5f9;color:#475569}
       #arrivalsBox select{font-size:12px;padding:4px 6px;border-radius:8px;border:1px solid #cbd5e1}`;
     document.head.appendChild(st);
+    if (!document.getElementById("arrDdCss")) { const d = document.createElement("style"); d.id = "arrDdCss"; d.textContent = `
+      .arr-bar{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:12px;font-weight:400}
+      .arr-bar select{width:auto}
+      .dd{position:relative;display:inline-block}.dd>summary{list-style:none;cursor:pointer;user-select:none;white-space:nowrap}.dd>summary::-webkit-details-marker{display:none}
+      .ddm{position:absolute;z-index:60;top:calc(100% + 4px);left:0;min-width:210px;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 24px #0f172a22;padding:6px;display:flex;flex-direction:column;gap:2px}
+      .ddm.ddr{left:auto;right:0}
+      .ddi{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;padding:8px 10px;border-radius:7px;font:inherit;font-size:13px;font-weight:600;color:inherit;cursor:pointer;text-decoration:none;white-space:nowrap;box-sizing:border-box}
+      .ddi:hover{background:#f1f5f9}.ddi input{width:auto;margin:0}
+      html[data-theme="dark"] .ddm{background:#111a2b;border-color:#33465f}html[data-theme="dark"] .ddi:hover{background:#1c2a40}
+      .arr-it{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-top:6px;padding:8px 10px;border-radius:8px}
+      .arr-it.new{background:#f0fdf4}html[data-theme="dark"] .arr-it.new{background:#0f2e22}
+      .arr-lot{font-size:12px;color:var(--mut,#64748b);margin-top:2px}.arr-lot b.ok{color:#15803d}.arr-lot b.no{color:#b91c1c}
+      .arr-act{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+      .arr-cust{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+      .arr-cust .rt{margin-left:auto;display:flex;gap:6px;align-items:center}
+      @media(max-width:700px){.arr-bar{margin-left:0}.arr-act .btn{padding:6px 9px}}`; document.head.appendChild(d); }
   }
+  let ddWired = false;
+  function wireDd() { if (ddWired) return; ddWired = true;
+    document.addEventListener("click", (e) => { document.querySelectorAll("details.dd[open]").forEach((d) => { if (!d.contains(e.target) || (e.target.closest(".ddm") && !e.target.closest("label"))) d.open = false; }); });
+    document.addEventListener("toggle", (e) => { const d = e.target; if (d.matches && d.matches("details.dd") && d.open) document.querySelectorAll("details.dd[open]").forEach((o) => { if (o !== d) o.open = false; }); }, true); }
   function mount(sel) {
-    const box = typeof sel === "string" ? document.querySelector(sel) : sel; if (!box) return; css();
+    const box = typeof sel === "string" ? document.querySelector(sel) : sel; if (!box) return; css(); wireDd();
     box.innerHTML = `<div class="box" style="border:2px solid #16a34a33"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">🆕 New in stock for your customers' requests <small id="arrSum"></small>
-      <span style="margin-left:auto;display:flex;gap:6px;align-items:center;font-size:12px;font-weight:400">
-        <select id="arrScope" style="display:none" title="Show only your customers' requests, or every rep's"><option value="mine">My customers</option><option value="all">Everyone's (all reps)</option></select>
-        <span id="arrSrc" style="display:inline-flex;gap:4px;align-items:center" title="Which inventories to show matches from">${SRCS.map(([v, l]) => `<label style="display:inline-flex;gap:3px;align-items:center;padding:3px 8px;border:1px solid #cbd5e1;border-radius:999px;cursor:pointer;width:auto;white-space:nowrap"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"} style="width:auto;margin:0"> ${l} <b data-srcn="${v}" style="font-weight:700"></b></label>`).join("")}</span>
+      <span class="arr-bar">
+        <select id="arrScope" title="Show only your customers' requests, or every rep's"><option value="mine">My customers</option><option value="all">Everyone's (all reps)</option></select>
         <select id="arrMode" title="Which matches to show"><option value="both">New arrivals + new requests</option><option value="new">Only stock that just came in</option><option value="stock">Everything in stock (by request date)</option></select>
-        <select id="arrDays"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="3650">All time</option></select>
-        <button class="btn" id="arrColl" title="Minimize or open every customer">Collapse all</button>
-        <button class="btn" id="arrAll" title="Mark everything shown as seen (they stay on the list)">Mark all seen</button></span></h2><div id="arrBody" class="mut">Loading…</div></div>`;
+        <select id="arrDays" title="Period"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="3650">All time</option></select>
+        <details class="dd" id="arrFilt"><summary class="btn">Inventories <span id="arrFiltN"></span> ▾</summary><div class="ddm">${SRCS.map(([v, l]) => `<label class="ddi"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"}> ${l} <b data-srcn="${v}" class="mut"></b></label>`).join("")}</div></details>
+        <details class="dd"><summary class="btn" title="More">⋯</summary><div class="ddm ddr"><button class="ddi" id="arrColl">Collapse / expand all customers</button><button class="ddi" id="arrAll">Mark everything shown as seen</button></div></details>
+      </span></h2><div id="arrBody" class="mut">Loading…</div></div>`;
     const sc = box.querySelector("#arrScope"), dy = box.querySelector("#arrDays");
     const md = box.querySelector("#arrMode"); md.value = MODE;
     if (![...dy.options].some((o) => o.value === String(DAYS))) DAYS = 14;
     sc.value = SCOPE; dy.value = String(DAYS);
     md.onchange = () => { MODE = md.value; try { localStorage.setItem("arr.mode", MODE); } catch (_e) { } draw(box, true); };
     box.querySelector("#arrColl").onclick = () => { const keys = [...box.querySelectorAll("[data-ck]")].map((e) => e.dataset.ck); const allColl = keys.length && keys.every((k) => COLL.has(k)); keys.forEach((k) => allColl ? COLL.delete(k) : COLL.add(k)); saveColl(); draw(box, false); };
-    sc.style.display = ""; // every rep can switch to Everyone's; the default stays My customers
     sc.onchange = () => { SCOPE = sc.value; draw(box, true); }; // not remembered: every visit starts on My customers
     box.querySelectorAll("[data-src]").forEach((c) => c.onchange = () => { if (c.checked) HIDE.delete(c.dataset.src); else HIDE.add(c.dataset.src); try { localStorage.setItem("arr.hide", JSON.stringify([...HIDE])); } catch (_e) { } draw(box, false); badge(); });
     dy.onchange = () => { DAYS = +dy.value; try { localStorage.setItem("arr.days", DAYS); } catch (_e) { } draw(box, true); };
@@ -56,7 +75,8 @@ window.ARRIVALS = (function () {
     const body = box.querySelector("#arrBody");
     if (reload) { body.innerHTML = '<div class="mut">Loading…</div>'; try { await load(); } catch (e) { body.innerHTML = `<div class="mut">${esc(e.message)}</div>`; return; } }
     const ROWSV = DATA.filter(shown), hid = DATA.length - ROWSV.length;
-    box.querySelectorAll("[data-srcn]").forEach((el) => { const n = DATA.filter((r) => r.account === el.dataset.srcn).length; el.textContent = n ? "(" + n + ")" : "(0)"; });
+    box.querySelectorAll("[data-srcn]").forEach((el) => { const n = DATA.filter((r) => r.account === el.dataset.srcn).length; el.textContent = "(" + n + ")"; });
+    const fn = box.querySelector("#arrFiltN"); if (fn) fn.textContent = HIDE.size ? "(" + (SRCS.length - HIDE.size) + " of " + SRCS.length + ")" : "";
     const fresh = ROWSV.filter((r) => !r.seen).length;
     box.querySelector("#arrSum").textContent = ROWSV.length || hid ? `${fresh} new · ${ROWSV.length} match${ROWSV.length === 1 ? "" : "es"}${hid ? ` · ${hid} hidden by the inventory filter` : ""}` : "";
     if (!ROWSV.length && hid) { body.innerHTML = `<div class="empty">All ${hid} match${hid === 1 ? " is" : "es are"} from inventories you've unticked above.</div>`; return; }
@@ -67,38 +87,75 @@ window.ARRIVALS = (function () {
     for (const g of groups.values()) g.sort((a, b) => (dm(b) - dm(a)) || String(b.listed_on).localeCompare(String(a.listed_on)));
     const newest = (g) => g.reduce((m, r) => (String(r.listed_on) > m ? String(r.listed_on) : m), "");
     const sorted = [...groups.values()].sort((a, b) => (b.some((r) => !r.seen) - a.some((r) => !r.seen)) || (b.some(dm) - a.some(dm)) || newest(b).localeCompare(newest(a)));
+    const nk = (x) => String(x || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    GROUPS = []; CUSTROWS = {};
     body.innerHTML = sorted.map((rows) => {
       const c = rows[0], ck = String(c.customer_id || c.customer), closed = COLL.has(ck), nNew = rows.filter((r) => !r.seen).length;
-      const refs = [...new Set(rows.map((r) => r.ref || r.want_ref))].slice(0, 4).join(", ") + (new Set(rows.map((r) => r.ref || r.want_ref)).size > 4 ? "…" : "");
+      CUSTROWS[ck] = rows;
+      // one card per Ref # (all the lots / listings that match it, and every time they asked for it)
+      const byRef = new Map(); for (const r of rows) { const k = nk(r.ref || r.want_ref) || r.listing_id; if (!byRef.has(k)) byRef.set(k, []); byRef.get(k).push(r); }
+      const cards = [...byRef.values()];
+      const refs = cards.slice(0, 4).map((g) => g[0].ref || g[0].want_ref).join(", ") + (cards.length > 4 ? "…" : "");
       return `<div style="border-top:1px solid var(--line,#e2e8f0);padding:10px 0">
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn" data-ck="${esc(ck)}" title="${closed ? "Open" : "Minimize"} this customer" style="padding:2px 9px;min-width:30px">${closed ? "▸" : "▾"}</button><b style="font-size:15px">${c.customer_id ? `<a href="customers.html#c=${c.customer_id}">${esc(c.customer)}</a>` : esc(c.customer)}</b>
+        <div class="arr-cust"><button class="btn" data-ck="${esc(ck)}" title="${closed ? "Open" : "Minimize"} this customer" style="padding:2px 9px;min-width:30px">${closed ? "▸" : "▾"}</button><b style="font-size:15px">${c.customer_id ? `<a href="customers.html#c=${c.customer_id}">${esc(c.customer)}</a>` : esc(c.customer)}</b>
           ${c.contact && c.contact !== c.customer ? `<span class="mut">${esc(c.contact)}</span>` : ""}${SCOPE === "all" && c.rep ? `<span class="pill gray">${esc(c.rep)}</span>` : ""}
-          <span class="mut" style="font-size:12px">${rows.length} item${rows.length === 1 ? "" : "s"}${nNew ? ` · <b style="color:#15803d">${nNew} new</b>` : ""}${closed ? " · " + esc(refs) : ""}</span>
-          <button class="btn" data-doneall="${esc(ck)}" style="margin-left:auto;padding:3px 10px" title="Clear all of this customer's items off the list (they come back only if new stock comes in)">✓ Done (all ${rows.length})</button></div>
-        ${closed ? "" : rows.map((r) => { const free = Math.max(0, Number(r.quantity || 0) - Number(r.held || 0)); const k = r.want_id + "|" + r.listing_id; return `<div style="display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-top:6px;padding:6px 8px;border-radius:8px;${r.seen ? "" : "background:#f0fdf4"}">
-          <div style="flex:1;min-width:240px">${r.seen ? "" : '<span class="pill paid" style="margin-right:4px">NEW</span>'}<span class="mut">asked ${r.channel === "whatsapp" ? "on WhatsApp " : r.channel === "email" ? `<a href="#" data-em="${k}" style="color:#1d4ed8;font-weight:700;text-decoration:underline" title="Open the customer's email">✉️ by email</a> ` : ""}for</span> <b>${esc(String(r.asked || "").slice(0, 80))}</b>${r.qty_wanted ? ` <span class="mut">· wants ${r.qty_wanted}</span>` : ""}${r.max_price ? ` <span class="mut">· up to $${Number(r.max_price).toFixed(2)}</span>` : ""}${r.in_date_only ? ' <span class="pill gray">in-date only</span>' : ""}
-            <div style="margin-top:3px">${esc(r.mfg || "")} <b>${esc(r.ref || "")}</b> — ${esc(String(r.name || "").slice(0, 70))}</div>
-            <div class="mut" style="font-size:12px">${esc(r.account)}${r.account !== "Medstock" ? " #" + esc(r.listing_id) : ""} · <b style="color:${free ? "#15803d" : "#b91c1c"}">${free} available</b>${r.held ? ` (${r.held} on hold)` : ""}${r.uom ? " · " + esc(r.uom) : ""}${r.price != null ? " · $" + Number(r.price).toFixed(2) : ""}${r.exp_date && !/^2099/.test(r.exp_date) ? " · exp " + esc(r.exp_date) : ""} · came in ${esc(CRM.dshort(r.listed_on))}${r.why === "stock" ? ' · <span class="pill gray" title="Already in stock when the customer asked">in stock before they asked</span>' : ""}</div></div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">${r.conversation_id ? `<a class="btn" style="background:#25d366;border-color:#25d366;color:#fff" href="chat.html?c=${encodeURIComponent(r.conversation_id)}${r.asked_on ? "&d=" + encodeURIComponent(r.asked_on) : ""}${r.want_ref ? "&q=" + encodeURIComponent(r.want_ref) : ""}" title="Open this customer's WhatsApp conversation at the message where they asked">💬 WhatsApp chat</a>` : ""}${r.channel === "email" ? `<button class="btn" data-em="${k}" style="background:#1d4ed8;border-color:#1d4ed8;color:#fff" title="Read the customer's email and reply from your mailbox">✉️ Email · Reply</button>` : ""}<a class="btn acc" href="${invLink(r)}" title="Open it in Inventory to add it to a cart">Open in Inventory</a>${dmLink(r) ? `<a class="btn" target="_blank" rel="noopener" href="${dmLink(r)}">DotMed</a>` : ""}
-            <button class="btn" data-arr="done" data-k="${k}" style="background:#15803d;border-color:#15803d;color:#fff" title="Taken care of: clear it off the list. It comes back only if new stock of it comes in.">✓ Done</button>${r.seen ? `<button class="btn" data-arr="clear" data-k="${k}">Mark new</button>` : `<button class="btn" data-arr="seen" data-k="${k}" title="Mark as seen (it stays on the list)">Got it</button>`}<button class="btn" data-mv="${k}" title="Pass this customer request to another rep">➡️ Move to rep</button><button class="btn" data-arr="dismissed" data-k="${k}" title="Hide this match">Not a match</button></div></div>`; }).join("")}</div>`;
+          <span class="mut" style="font-size:12px">${cards.length} item${cards.length === 1 ? "" : "s"}${nNew ? ` · <b style="color:#15803d">${nNew} new</b>` : ""}${closed ? " · " + esc(refs) : ""}</span>
+          <span class="rt"><button class="btn" data-xl="${esc(ck)}" title="Excel list of everything in stock that matches this customer's requests — download or email it">📥 Excel</button><button class="btn" data-doneall="${esc(ck)}" title="Clear all of this customer's items off the list (they come back only if new stock comes in)">✓ Done all</button></span></div>
+        ${closed ? "" : cards.map((g) => {
+          const h = g[0], gi = GROUPS.push(g) - 1, isNew = g.some((r) => !r.seen), lots = [...new Map(g.map((r) => [r.listing_id, r])).values()], asks = new Set(g.map((r) => r.want_id)).size;
+          const chat = g.find((r) => r.conversation_id), mail = g.find((r) => r.channel === "email");
+          const lotLine = (r) => { const free = Math.max(0, Number(r.quantity || 0) - Number(r.held || 0)); return `<div class="arr-lot">${esc(r.account)}${r.account !== "Medstock" ? " #" + esc(r.listing_id) : ""} · <b class="${free ? "ok" : "no"}">${free} available</b>${r.held ? ` (${r.held} on hold)` : ""}${r.uom ? " · " + esc(r.uom) : ""}${r.price != null ? " · $" + Number(r.price).toFixed(2) : ""}${r.exp_date && !/^2099/.test(r.exp_date) ? " · exp " + esc(r.exp_date) : ""} · came in ${esc(CRM.dshort(r.listed_on))}${r.why === "stock" ? " · in stock before they asked" : ""}</div>`; };
+          return `<div class="arr-it${isNew ? " new" : ""}">
+            <div style="flex:1;min-width:240px">${isNew ? '<span class="pill paid" style="margin-right:4px">NEW</span>' : ""}<b>${esc(h.mfg || "")} ${esc(h.ref || h.want_ref || "")}</b> — ${esc(String(h.name || "").slice(0, 70))}
+              <div class="mut" style="font-size:12px;margin-top:2px">Asked ${h.channel === "whatsapp" ? "on WhatsApp" : h.channel === "email" ? "by email" : ""} for “${esc(String(h.asked || "").slice(0, 70))}”${h.qty_wanted ? ` · wants ${h.qty_wanted}` : ""}${h.max_price ? ` · up to $${Number(h.max_price).toFixed(2)}` : ""}${h.in_date_only ? " · in-date only" : ""}${asks > 1 ? ` · asked ${asks} times` : ""}</div>
+              ${lots.slice(0, 4).map(lotLine).join("")}${lots.length > 4 ? `<div class="arr-lot">+ ${lots.length - 4} more lot${lots.length - 4 === 1 ? "" : "s"} — see Inventory</div>` : ""}</div>
+            <div class="arr-act">${chat ? `<a class="btn" style="background:#25d366;border-color:#25d366;color:#fff" href="chat.html?c=${encodeURIComponent(chat.conversation_id)}${chat.asked_on ? "&d=" + encodeURIComponent(chat.asked_on) : ""}${chat.want_ref ? "&q=" + encodeURIComponent(chat.want_ref) : ""}" title="Open the WhatsApp chat at the message where they asked">💬 WhatsApp</a>` : mail ? `<button class="btn" data-em="${mail.want_id}|${mail.listing_id}" style="background:#1d4ed8;border-color:#1d4ed8;color:#fff" title="Read the customer's email and reply from your mailbox">✉️ Email · Reply</button>` : `<a class="btn acc" href="${invLink(h)}">Open in Inventory</a>`}
+              <button class="btn" data-gact="done" data-g="${gi}" style="background:#15803d;border-color:#15803d;color:#fff" title="Taken care of: clear it off the list. It comes back only if new stock of it comes in.">✓ Done</button>
+              <details class="dd"><summary class="btn" title="More actions">More ▾</summary><div class="ddm ddr">
+                ${chat || mail ? `<a class="ddi" href="${invLink(h)}">📦 Open in Inventory</a>` : ""}
+                ${lots.filter((r) => dmLink(r)).slice(0, 3).map((r) => `<a class="ddi" target="_blank" rel="noopener" href="${dmLink(r)}">🔗 DotMed #${esc(r.listing_id)}</a>`).join("")}
+                ${chat && mail ? `<button class="ddi" data-em="${mail.want_id}|${mail.listing_id}">✉️ Email · Reply</button>` : ""}
+                ${isNew ? `<button class="ddi" data-gact="seen" data-g="${gi}">👁 Got it (keep on list)</button>` : `<button class="ddi" data-gact="clear" data-g="${gi}">🆕 Mark as new</button>`}
+                <button class="ddi" data-gmv="${gi}">➡️ Move to another rep</button>
+                <button class="ddi" data-gact="dismissed" data-g="${gi}">🚫 Not a match</button>
+              </div></details></div></div>`;
+        }).join("")}</div>`;
     }).join("");
     body.querySelectorAll("[data-em]").forEach((b) => b.onclick = (ev) => { ev.preventDefault(); const [w, l] = b.dataset.em.split("|"); const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l); if (r) emailBox(r, box); });
-    body.querySelectorAll("[data-mv]").forEach((b) => b.onclick = () => { const [w, l] = b.dataset.mv.split("|"); const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l); if (r) moveBox(r, box); });
-    body.querySelectorAll("[data-arr]").forEach((b) => b.onclick = async () => {
-      const [w, l] = b.dataset.k.split("|"); const st = b.dataset.arr;
-      await sb.rpc("crm_arrival_mark", { p_want_id: +w, p_listing_id: l, p_state: st });
-      const r = DATA.find((x) => String(x.want_id) === w && String(x.listing_id) === l);
-      if (st === "dismissed" || st === "done") DATA = DATA.filter((x) => x !== r); else if (r) r.seen = st === "seen" ? "seen" : null;
+    body.querySelectorAll("[data-gmv]").forEach((b) => b.onclick = () => { const g = GROUPS[+b.dataset.gmv]; if (g) moveBox(g[0], box); });
+    body.querySelectorAll("[data-gact]").forEach((b) => b.onclick = async () => {
+      const g = GROUPS[+b.dataset.g], st = b.dataset.gact; if (!g) return;
+      await Promise.all(g.map((r) => sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: st })));
+      if (st === "dismissed" || st === "done") DATA = DATA.filter((x) => !g.includes(x)); else g.forEach((r) => (r.seen = st === "seen" ? "seen" : null));
       draw(box, false); badge();
-      if (st === "done" && r) undoToast([r], box);
+      if (st === "done") undoToast(g, box);
     });
     body.querySelectorAll("[data-ck]").forEach((b) => b.onclick = () => { const k = b.dataset.ck; COLL.has(k) ? COLL.delete(k) : COLL.add(k); saveColl(); draw(box, false); });
+    body.querySelectorAll("[data-xl]").forEach((b) => b.onclick = () => customerExcel(b.dataset.xl, b));
     body.querySelectorAll("[data-doneall]").forEach((b) => b.onclick = async () => {
       const k = b.dataset.doneall, rs = DATA.filter((x) => shown(x) && String(x.customer_id || x.customer) === k);
       b.disabled = true; b.textContent = "Clearing…";
       await Promise.all(rs.map((r) => sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "done" })));
       DATA = DATA.filter((x) => !rs.includes(x)); draw(box, false); badge(); undoToast(rs, box);
     });
+  }
+  // ---------- 📥 Excel for one customer: everything in stock that matches any of their requests ----------
+  let GROUPS = [], CUSTROWS = {};
+  function loadExport() { return window.EXPORT ? Promise.resolve() : new Promise((res, rej) => { const s = document.createElement("script"); s.src = "export.js?v=20261228a"; s.onload = res; s.onerror = () => rej(new Error("Could not load the Excel tool")); document.head.appendChild(s); }); }
+  async function customerExcel(ck, btn) {
+    const seenRows = CUSTROWS[ck] || []; if (!seenRows.length) return;
+    const c = seenRows[0]; const old = btn.textContent; btn.disabled = true; btn.textContent = "Getting items…";
+    try {
+      // all their open requests, any age, matched to everything in stock right now
+      const { data } = await sb.rpc("crm_new_arrivals", { p_days: 3650, p_scope: SCOPE, p_mode: "stock" });
+      const mine = (data || []).filter((r) => String(r.customer_id || r.customer) === ck && shown(r));
+      const uniq = new Map(); for (const r of [...seenRows, ...mine]) if (!uniq.has(r.listing_id)) uniq.set(r.listing_id, r);
+      const rows = [...uniq.values()].map((r) => ({ account: r.account, id: r.listing_id, name: r.name, mfg: r.mfg, model: r.ref, exp_date: r.exp_date, quantity: Math.max(0, Number(r.quantity || 0) - Number(r.held || 0)), price: r.price, uom: r.uom, url: dmLink(r) })).filter((r) => r.quantity > 0);
+      if (!rows.length) { toast("Nothing free in stock for this customer right now."); return; }
+      await loadExport();
+      EXPORT.open({ label: c.customer, email: c.customer_email || "", contact: c.contact || c.customer, rows });
+    } catch (e) { toast(e.message || "Could not build the list"); }
+    finally { btn.disabled = false; btn.textContent = old; }
   }
   // ---------- move a customer request to another rep (owner of the request changes; the new rep is told on WhatsApp) ----------
   let REPS = null;

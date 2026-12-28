@@ -93,8 +93,9 @@ window.EXPORT = (function () {
       return new Uint8Array(XLSX.CFB.write(z, { fileType: "zip", type: "array" }));
     } catch (_e) { return u8; } // still a valid file, just without the frozen row
   }
-  function open() {
-    const onStockView = !document.getElementById("view") || document.getElementById("view").value === "stock";
+  // preset (from Today → New in stock): { label, email, contact, rows:[{account,id,name,mfg,model,exp_date,quantity,price,uom,url}] }
+  function open(preset) {
+    const onStockView = !!window.INVQ && (!document.getElementById("view") || document.getElementById("view").value === "stock");
     const curSrc = document.getElementById("src") ? document.getElementById("src").value : "SurgaMed";
     const cs = carts().filter((c) => (c.items || []).length);
     const q = (document.getElementById("q") || {}).value || "";
@@ -103,7 +104,8 @@ window.EXPORT = (function () {
       <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Inventory list for a customer</h3><button class="btn" data-x>Close</button></div>
       <p class="mut" style="margin:6px 0 12px">Makes an Excel file you can download or email. On SurgaMed expired stock, listings with the same manufacturer, REF #, UOM and price go out as one line with the quantities added together.</p>
       <div style="display:grid;gap:8px">
-        <label><input type="radio" name="exS" value="full" checked> <b>Full list</b> for
+        ${preset ? `<label><input type="radio" name="exS" value="cust" checked> <b>Items for ${esc(preset.label)}</b> — ${preset.rows.length} in-stock item${preset.rows.length === 1 ? "" : "s"} matching their requests</label>` : ""}
+        <label><input type="radio" name="exS" value="full" ${preset ? "" : "checked"}> <b>Full list</b> for
           <select id="exA"><option value="SurgaMed">SurgaMed</option><option value="ShortDated Surgical">ShortDated Surgical</option><option value="both">Both (one tab each)</option></select></label>
         <label${onStockView && curSrc !== "Medstock" ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="screen" ${onStockView && curSrc !== "Medstock" ? "" : "disabled"}> <b>What's on screen now</b> — ${esc(curSrc === "All" ? "SurgaMed + ShortDated (Medstock is not in customer lists)" : curSrc)}${q.trim() ? `, search “${esc(q.trim())}”` : ""}${window.FILT && FILT.describe(curSrc) ? " · " + esc(FILT.describe(curSrc)) : ""}, with the filters you picked${onStockView ? "" : " (switch to In stock first)"}${curSrc === "Medstock" ? " (not for Medstock)" : ""}</label>
         <label${cs.length ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="cart" ${cs.length ? "" : "disabled"}> <b>A cart</b> <select id="exC" ${cs.length ? "" : "disabled"}>${cs.map((c, i) => `<option value="${i}">${esc(cartLabel(c, i))} — ${c.items.length} item${c.items.length > 1 ? "s" : ""}</option>`).join("") || "<option>No carts with items</option>"}</select></label>
@@ -135,13 +137,15 @@ window.EXPORT = (function () {
 
     function brand(accts) { return accts.length === 1 && accts[0] === "ShortDated Surgical" ? "ShortDated Surgical" : "SurgaMed"; }
     function prefill() {
-      const s = scope(); let accts = s === "full" ? ($("exA").value === "both" ? ACCTS : [$("exA").value]) : s === "screen" ? (curSrc === "All" ? ACCTS : [curSrc]) : [...new Set((cs[+$("exC").value]?.items || []).map((i) => i.account || "SurgaMed"))];
+      const s = scope(); let accts = s === "cust" ? [...new Set(preset.rows.map((r) => r.account))] : s === "full" ? ($("exA").value === "both" ? ACCTS : [$("exA").value]) : s === "screen" ? (curSrc === "All" ? ACCTS : [curSrc]) : [...new Set((cs[+$("exC").value]?.items || []).map((i) => i.account || "SurgaMed"))];
       const c = s === "cart" ? cs[+$("exC").value] : null;
       if (c && c.form && c.form.email && !$("exTo").value) $("exTo").value = c.form.email;
-      const first = c && c.form && c.form.name ? String(c.form.name).split(/\s+/)[0] : "";
+      if (s === "cust" && preset.email && !$("exTo").value) $("exTo").value = preset.email;
+      const first = s === "cust" ? String(preset.contact || "").split(/\s+/)[0].replace(/[^A-Za-z'-]/g, "") : c && c.form && c.form.name ? String(c.form.name).split(/\s+/)[0] : "";
       const d = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
       $("exSub").value = brand(accts) + " – available inventory (" + d + ")";
       $("exTxt").value = (first ? "Hi " + first + "," : "Hi,") + "\n\nAttached is our current list of available inventory. Let me know which items you're interested in and I'll send you a quote.\n\nThank you,\n" + (CRM.MYREP && CRM.MYREP.name ? CRM.MYREP.name : "") + "\n" + brand(accts);
+      if (s === "cust") { $("exSub").value = "Items you asked about – available now (" + d + ")"; $("exTxt").value = (first ? "Hi " + first + "," : "Hi,") + "\n\nGood news: we have stock of items you asked us about. The attached list shows what's available right now.\n\nLet me know which ones you'd like and I'll send an invoice.\n\nThank you,\n" + (CRM.MYREP && CRM.MYREP.name ? CRM.MYREP.name : ""); }
     }
     prefill();
 
@@ -162,6 +166,9 @@ window.EXPORT = (function () {
       } else if (s === "screen") {
         for (const a of (curSrc === "All" ? ACCTS : [curSrc])) byAcct[a] = await fetchAll(() => window.INVQ(a), (n) => (info.textContent = "Getting " + a + "… " + n.toLocaleString()));
         scopeText = "on screen: " + curSrc + (q.trim() ? " search \"" + q.trim() + "\"" : "") + (window.FILT && FILT.describe(curSrc) ? " · " + FILT.describe(curSrc) : "") + " (filters as picked)";
+      } else if (s === "cust") {
+        for (const r of preset.rows) (byAcct[r.account] = byAcct[r.account] || []).push({ ...r, id: r.account === "Medstock" ? "" : r.id, url: r.account === "Medstock" ? "" : r.url });
+        scopeText = "customer requests: " + preset.label;
       } else {
         const c = cs[+$("exC").value];
         for (const i of c.items) (byAcct[i.account || "SurgaMed"] = byAcct[i.account || "SurgaMed"] || []).push({ id: i.listing_id, url: "", name: i.name, mfg: i.mfg, model: i.ref, exp_date: i.exp, quantity: Number(i.qty) || 1, price: i.price === "" ? null : Number(i.price), uom: i.uomPick ? (i.uomCount ? i.uomPick + "/" + i.uomCount : i.uomPick) : i.uom });
@@ -175,8 +182,8 @@ window.EXPORT = (function () {
         XLSX.utils.book_append_sheet(wb, sheetFor(XLSX, r.lines, cols), a.slice(0, 31));
       }
       if (!total) { info.textContent = "Nothing to export — the list is empty."; throw new Error("empty"); }
-      const tag = s === "screen" && q.trim() ? " - " + q.trim().replace(/[^\w .-]/g, "").slice(0, 30) : s === "cart" ? " - " + String(cartLabel(cs[+$("exC").value], 0)).replace(/[^\w .-]/g, "").slice(0, 30) : "";
-      const name = (accts.length > 1 ? "SurgaMed and ShortDated" : brand(accts)) + " inventory" + tag + " " + todayS() + ".xlsx";
+      const tag = s === "cust" ? " - " + String(preset.label).replace(/[^\w .-]/g, "").slice(0, 30) : s === "screen" && q.trim() ? " - " + q.trim().replace(/[^\w .-]/g, "").slice(0, 30) : s === "cart" ? " - " + String(cartLabel(cs[+$("exC").value], 0)).replace(/[^\w .-]/g, "").slice(0, 30) : "";
+      const name = (s === "cust" ? "SurgaMed" : accts.length > 1 ? "SurgaMed and ShortDated" : brand(accts)) + " inventory" + tag + " " + todayS() + ".xlsx";
       const bytes = freezeTopRow(XLSX, XLSX.write(wb, { bookType: "xlsx", type: "array" }));
       let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
       const b64 = btoa(bin);
