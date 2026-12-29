@@ -81,7 +81,9 @@ window.CART = (function () {
     window.addEventListener("storage", e => { if (e.key === KEY) { try { S = JSON.parse(e.newValue || "null") || S; } catch (_e) { } badge(); if (document.getElementById("cartOv")) draw(); } }); // other tabs on this device
   })();
   const sub = c => c.items.reduce((s, i) => s + (Number(i.qty) || 0) * (Number(i.price) || 0), 0);
-  const total = c => Math.max(0, sub(c) + (Number(c.form.shipping) || 0) - (Number(c.form.discount) || 0));
+  // discount: dollars, or a percent of the item subtotal (form.discType "%") — the invoice gets the dollar amount
+  const disc = c => { const v = Math.max(0, Number(c.form.discount) || 0); return c.form.discType === "%" ? Math.round(sub(c) * Math.min(v, 100)) / 100 : v; };
+  const total = c => Math.max(0, sub(c) + (Number(c.form.shipping) || 0) - disc(c));
   // holds: every cart line holds its quantity in inventory under this rep's name (inventory_holds)
   const changed = () => window.dispatchEvent(new Event("holds-changed"));
   async function hold(c, i, qty) {
@@ -268,7 +270,7 @@ window.CART = (function () {
           ${addrFields("b", f.bill)}
           <label style="display:flex;gap:6px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="shipSame" ${f.shipSame !== false ? "checked" : ""} style="width:auto;margin:0"> Ship to the same address</label>
           ${f.shipSame === false ? `<h3 style="margin:8px 0 4px">Ship-to address</h3>${addrFields("s", f.ship)}` : ""}
-        <div class="row"><div><label>Shipping ($)</label><input id="fs" type="number" min="0" step="0.01" value="${esc(f.shipping)}"></div><div><label>Discount ($)</label><input id="fd" type="number" min="0" step="0.01" value="${esc(f.discount)}"></div></div>
+        <div class="row"><div><label>Shipping ($)</label><input id="fs" type="number" min="0" step="0.01" value="${esc(f.shipping)}"></div><div><label>Discount</label><div style="display:flex;gap:4px"><select id="fdt" title="Dollars or percent of the items" style="width:62px;flex:none"><option value="$"${f.discType === "%" ? "" : " selected"}>$</option><option value="%"${f.discType === "%" ? " selected" : ""}>%</option></select><input id="fd" type="number" min="0" ${f.discType === "%" ? 'max="100" step="0.5"' : 'step="0.01"'} value="${esc(f.discount)}" placeholder="${f.discType === "%" ? "e.g. 10" : "0.00"}" style="flex:1"></div>${f.discType === "%" && Number(f.discount) > 0 ? `<div class="mut" style="font-size:12px;margin-top:2px">${esc(String(Math.min(Number(f.discount), 100)))}% of ${money(sub(c))} = <b>−${money(disc(c))}</b></div>` : ""}</div></div>
         <label>Note on invoice</label><input id="fn" value="${esc(f.note)}" placeholder="e.g. Ships via FedEx Ground">
         <div class="tot">Total ${money(total(c))}</div>
         <div id="confirm"></div>
@@ -321,7 +323,7 @@ window.CART = (function () {
       else i[f] = f === "price" ? (el.value === "" ? "" : Number(el.value)) : el.value; save(); draw(); });
     d.querySelectorAll("[data-rm]").forEach(el => el.onclick = async () => { const i = c.items[+el.dataset.rm]; await hold(c, i, 0); c.items.splice(+el.dataset.rm, 1); save(); changed(); draw(); });
     if (!$("#ce")) return;
-    const keep = () => { const f = c.form; f.email = $("#ce").value.trim(); f.name = $("#cn").value.trim(); if ($("#fs")) { f.shipping = $("#fs").value; f.discount = $("#fd").value; f.note = $("#fn").value; f.bill = f.bill || {}; f.ship = f.ship || {}; d.querySelectorAll("[data-b]").forEach(el => f.bill[el.dataset.b] = el.dataset.b === "country_code" ? el.value.trim().toUpperCase() : el.value.trim()); d.querySelectorAll("[data-s]").forEach(el => f.ship[el.dataset.s] = el.dataset.s === "country_code" ? el.value.trim().toUpperCase() : el.value.trim()); if ($("#shipSame")) f.shipSame = $("#shipSame").checked; } save(); };
+    const keep = () => { const f = c.form; f.email = $("#ce").value.trim(); f.name = $("#cn").value.trim(); if ($("#fs")) { f.shipping = $("#fs").value; f.discount = $("#fd").value; if ($("#fdt")) f.discType = $("#fdt").value; f.note = $("#fn").value; f.bill = f.bill || {}; f.ship = f.ship || {}; d.querySelectorAll("[data-b]").forEach(el => f.bill[el.dataset.b] = el.dataset.b === "country_code" ? el.value.trim().toUpperCase() : el.value.trim()); d.querySelectorAll("[data-s]").forEach(el => f.ship[el.dataset.s] = el.dataset.s === "country_code" ? el.value.trim().toUpperCase() : el.value.trim()); if ($("#shipSame")) f.shipSame = $("#shipSame").checked; } save(); };
     if ($("#shipSame")) $("#shipSame").onchange = () => { keep(); if (!c.form.shipSame && !c.form.ship.address_line_1) c.form.ship = { ...c.form.bill }; save(); draw(); };
     if ($("#billFill")) $("#billFill").onclick = () => { keep(); fillAddr(c, true); };
     if ($("#billClear")) $("#billClear").onclick = () => { keep(); c.form.bill = {}; c.form.billFrom = ""; save(); draw(); };
@@ -332,7 +334,7 @@ window.CART = (function () {
       const { data, error } = await sb.rpc("crm_customer_profile_save", { p_customer_id: f.custId, p: { bill: f.bill, ship: f.shipSame !== false ? {} : f.ship, ship_same: f.shipSame !== false } });
       toast(data && data.ok ? "Saved on the customer — it fills in next time" : ((error && error.message) || (data && data.error) || "Not saved")); };
     d.querySelectorAll("#ce,#cn,#fn,[data-s],[data-b]").forEach(el => el.onchange = () => { keep(); if (el.id === "cn") setTimeout(draw, 0); const t = d.querySelector(".tab.on"); if (t) t.textContent = label(c, S.carts.indexOf(c)) + " · " + c.items.length; if (el.id === "ce" || el.id === "cn") { sb.rpc("crm_hold_cart", { p_cart_id: c.id, p_customer: c.form.name || c.form.email || null }).then(changed); priceCtx(c).then(() => paintPh(c)); } if (el.id === "ce") fillAddr(c, false); });
-    if ($("#fs")) ["#fs", "#fd"].forEach(s => $(s).onchange = () => { keep(); draw(); });
+    if ($("#fs")) ["#fs", "#fd", "#fdt"].forEach(s => $(s) && ($(s).onchange = () => { keep(); draw(); }));
     let tm; $("#cs").oninput = e => { clearTimeout(tm); tm = setTimeout(() => findCust(e.target.value, d, c), 300); };
     if (!$("#mkDraft")) return;
     $("#mkDraft").onclick = () => { keep(); go(c, false); };
@@ -363,7 +365,7 @@ window.CART = (function () {
     toast(send ? "Creating and sending…" : "Creating PayPal draft…");
     const f = c.form, bill = f.bill && f.bill.address_line_1 ? f.bill : null, ship = f.shipSame !== false ? bill : (f.ship && f.ship.address_line_1 ? f.ship : null), tot = total(c);
     try {
-      const res = await call({ op: "create", send, cart_id: c.id, customer_email: f.email, customer_name: f.name, shipping: Number(f.shipping) || 0, discount: Number(f.discount) || 0, note: f.note || undefined, bill_to: bill, ship_to: ship,
+      const res = await call({ op: "create", send, cart_id: c.id, customer_email: f.email, customer_name: f.name, shipping: Number(f.shipping) || 0, discount: disc(c), note: f.note || undefined, bill_to: bill, ship_to: ship,
         items: c.items.map(i => ({ listing_id: i.listing_id, qty: i.qty, unit_price: Number(i.price), uom: i.uom ? undefined : lineUom(i) })) });
       c.last = { ...res, email: f.email, total: tot };
       if (res.invoice_id) c.items = [];
