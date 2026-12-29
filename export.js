@@ -104,7 +104,7 @@ window.EXPORT = (function () {
       <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Inventory list for a customer</h3><button class="btn" data-x>Close</button></div>
       <p class="mut" style="margin:6px 0 12px">Makes an Excel file you can download or email. On SurgaMed expired stock, listings with the same manufacturer, REF #, UOM and price go out as one line with the quantities added together.</p>
       <div style="display:grid;gap:8px">
-        ${preset ? `<label><input type="radio" name="exS" value="cust" checked> <b>Items for ${esc(preset.label)}</b> — ${preset.rows.length} in-stock item${preset.rows.length === 1 ? "" : "s"} matching their requests</label>` : ""}
+        ${preset ? `<label><input type="radio" name="exS" value="cust" checked> ${preset.kind === "sel" ? `<b>Selected items</b> — ${preset.rows.length} item${preset.rows.length === 1 ? "" : "s"} you ticked in Inventory` : `<b>Items for ${esc(preset.label)}</b> — ${preset.rows.length} in-stock item${preset.rows.length === 1 ? "" : "s"} matching their requests`}</label>` : ""}
         <label><input type="radio" name="exS" value="full" ${preset ? "" : "checked"}> <b>Full list</b> for
           <select id="exA"><option value="SurgaMed">SurgaMed</option><option value="ShortDated Surgical">ShortDated Surgical</option><option value="both">Both (one tab each)</option></select></label>
         <label${onStockView && curSrc !== "Medstock" ? "" : ' style="opacity:.5"'}><input type="radio" name="exS" value="screen" ${onStockView && curSrc !== "Medstock" ? "" : "disabled"}> <b>What's on screen now</b> — ${esc(curSrc === "All" ? "SurgaMed + ShortDated (Medstock is not in customer lists)" : curSrc)}${q.trim() ? `, search “${esc(q.trim())}”` : ""}${window.FILT && FILT.describe(curSrc) ? " · " + esc(FILT.describe(curSrc)) : ""}, with the filters you picked${onStockView ? "" : " (switch to In stock first)"}${curSrc === "Medstock" ? " (not for Medstock)" : ""}</label>
@@ -145,7 +145,8 @@ window.EXPORT = (function () {
       const d = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
       $("exSub").value = brand(accts) + " – available inventory (" + d + ")";
       $("exTxt").value = (first ? "Hi " + first + "," : "Hi,") + "\n\nAttached is our current list of available inventory. Let me know which items you're interested in and I'll send you a quote.\n\nThank you,\n" + (CRM.MYREP && CRM.MYREP.name ? CRM.MYREP.name : "") + "\n" + brand(accts);
-      if (s === "cust") { $("exSub").value = "Items you asked about – available now (" + d + ")"; $("exTxt").value = (first ? "Hi " + first + "," : "Hi,") + "\n\nGood news: we have stock of items you asked us about. The attached list shows what's available right now.\n\nLet me know which ones you'd like and I'll send an invoice.\n\nThank you,\n" + (CRM.MYREP && CRM.MYREP.name ? CRM.MYREP.name : ""); }
+      if (s === "cust" && preset.kind === "sel") { const ba = [...new Set(preset.rows.map((r) => r.account))].filter((a) => a !== "Medstock"); $("exSub").value = (ba.length ? brand(ba) : "SurgaMed") + " – selected inventory (" + d + ")"; }
+      else if (s === "cust") { $("exSub").value = "Items you asked about – available now (" + d + ")"; $("exTxt").value = (first ? "Hi " + first + "," : "Hi,") + "\n\nGood news: we have stock of items you asked us about. The attached list shows what's available right now.\n\nLet me know which ones you'd like and I'll send an invoice.\n\nThank you,\n" + (CRM.MYREP && CRM.MYREP.name ? CRM.MYREP.name : ""); }
     }
     prefill();
 
@@ -168,7 +169,7 @@ window.EXPORT = (function () {
         scopeText = "on screen: " + curSrc + (q.trim() ? " search \"" + q.trim() + "\"" : "") + (window.FILT && FILT.describe(curSrc) ? " · " + FILT.describe(curSrc) : "") + " (filters as picked)";
       } else if (s === "cust") {
         for (const r of preset.rows) (byAcct[r.account] = byAcct[r.account] || []).push({ ...r, id: r.account === "Medstock" ? "" : r.id, url: r.account === "Medstock" ? "" : r.url });
-        scopeText = "customer requests: " + preset.label;
+        scopeText = preset.kind === "sel" ? "selected in Inventory (" + preset.rows.length + " items)" : "customer requests: " + preset.label;
       } else {
         const c = cs[+$("exC").value];
         for (const i of c.items) (byAcct[i.account || "SurgaMed"] = byAcct[i.account || "SurgaMed"] || []).push({ id: i.listing_id, url: "", name: i.name, mfg: i.mfg, model: i.ref, exp_date: i.exp, quantity: Number(i.qty) || 1, price: i.price === "" ? null : Number(i.price), uom: i.uomPick ? (i.uomCount ? i.uomPick + "/" + i.uomCount : i.uomPick) : i.uom });
@@ -182,8 +183,8 @@ window.EXPORT = (function () {
         XLSX.utils.book_append_sheet(wb, sheetFor(XLSX, r.lines, cols), a.slice(0, 31));
       }
       if (!total) { info.textContent = "Nothing to export — the list is empty."; throw new Error("empty"); }
-      const tag = s === "cust" ? " - " + String(preset.label).replace(/[^\w .-]/g, "").slice(0, 30) : s === "screen" && q.trim() ? " - " + q.trim().replace(/[^\w .-]/g, "").slice(0, 30) : s === "cart" ? " - " + String(cartLabel(cs[+$("exC").value], 0)).replace(/[^\w .-]/g, "").slice(0, 30) : "";
-      const name = (s === "cust" ? "SurgaMed" : accts.length > 1 ? "SurgaMed and ShortDated" : brand(accts)) + " inventory" + tag + " " + todayS() + ".xlsx";
+      const tag = s === "cust" && preset.kind === "sel" ? (q.trim() ? " - " + q.trim().replace(/[^\w .-]/g, "").slice(0, 30) : " - selected") : s === "cust" ? " - " + String(preset.label).replace(/[^\w .-]/g, "").slice(0, 30) : s === "screen" && q.trim() ? " - " + q.trim().replace(/[^\w .-]/g, "").slice(0, 30) : s === "cart" ? " - " + String(cartLabel(cs[+$("exC").value], 0)).replace(/[^\w .-]/g, "").slice(0, 30) : "";
+      const name = (s === "cust" && preset.kind !== "sel" ? "SurgaMed" : accts.length > 1 ? "SurgaMed and ShortDated" : brand(accts)) + " inventory" + tag + " " + todayS() + ".xlsx";
       const bytes = freezeTopRow(XLSX, XLSX.write(wb, { bookType: "xlsx", type: "array" }));
       let bin = ""; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
       const b64 = btoa(bin);
