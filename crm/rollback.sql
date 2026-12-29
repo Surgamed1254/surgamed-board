@@ -154,3 +154,4 @@ commit;
 -- 2026-12-28 · Set aside → Email full list. Undo: drop function if exists public.crm_setaside_breakdown(bigint[]), public.crm_setaside_forwarded(bigint[],text); alter table crm_customer_setaside drop column if exists forwarded_to;
 -- 2026-12-29 · crm_orders shipment matching (PayPal txn id via purchases; DotMed by buyer email + ship date). Undo: run def from crm_backup_fn_20261224 where name='crm_orders@2026-12-29'.
 -- 2026-12-29 · Yatham #...258DC re-linked; old links saved in crm_backup_links_20261229.
+-- 2026-12-29 · board-actions v3.1 (upload report_phone). Undo: redeploy v3 from crm/board-actions.ts history (only the upload block changed).
