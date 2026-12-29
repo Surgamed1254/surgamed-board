@@ -136,7 +136,7 @@ window.CART = (function () {
     btn.textContent = !n ? "🛒 Carts" : "🛒 " + (n > 1 ? n + " carts · " : "") + (c ? label(c, S.carts.indexOf(c)) + " · " + c.items.length + " item" + (c.items.length === 1 ? "" : "s") : "");
   }
 
-  // ask how many to add (always, even when only 1 is in stock); resolves to a number or null (cancelled)
+  // ask how many to add (always, even when only 1 is in stock) and at what price each; resolves to {n, price} or null (cancelled)
   function askQty(cart, r) {
     return new Promise(res => {
       const ex = cart && cart.items.find(i => i.listing_id === String(r.id));
@@ -147,21 +147,27 @@ window.CART = (function () {
         <div class="mut" style="margin:4px 0 6px">${esc(r.name || "")}${r.uom ? " · " + esc(r.uom) : ""}</div>
         <div style="font-size:18px;font-weight:800;margin:2px 0 2px;color:${max > 0 ? "#15803d" : "#b91c1c"}">${max} available${ex && max > 0 ? " to add" : ""}</div>
         <div class="mut" style="font-size:12px;margin-bottom:8px">${stock} in stock${othersHold ? ` · ${othersHold} on hold for others` : ""}${ex ? ` · ${ex.qty} already in this cart` : ""}</div>
-        ${max > 0 ? `<input id="cqN" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1 to ${max}" style="width:100%;font-size:16px;padding:8px">
+        ${max > 0 ? `<div style="display:flex;gap:8px"><label style="flex:1;font-size:12px;font-weight:700">Quantity<input id="cqN" type="number" min="1" max="${max}" step="1" inputmode="numeric" placeholder="1 to ${max}" style="width:100%;box-sizing:border-box;font-size:16px;padding:8px;margin-top:3px"></label>
+        <label style="flex:1;font-size:12px;font-weight:700">Price each ($)<input id="cqP" type="number" min="0" step="0.01" inputmode="decimal" value="${ex && ex.price !== "" && ex.price != null ? esc(String(ex.price)) : r.price != null && r.price !== "" ? esc(String(Number(r.price))) : ""}" placeholder="0.00" style="width:100%;box-sizing:border-box;font-size:16px;padding:8px;margin-top:3px"></label></div>
+        <div class="mut" style="font-size:12px;margin-top:3px">${r.price != null && r.price !== "" ? "DotMed price " + money(Number(r.price)) + (r.uom ? " per " + esc(r.uom) : "") : "No DotMed price on this listing"}${ex ? " · changing the price updates the line already in the cart" : ""}</div>
         <div id="cqE" class="mut" style="color:#b91c1c;min-height:18px;font-size:12px"></div>
         <div class="qbtns" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-q="cancel">Cancel</button><button class="btn" data-q="all" title="Add every available unit of this listing">Add all ${max}</button><button class="btn pri" data-q="ok">Add to cart</button></div>`
         : `<div style="margin:6px 0 10px">None left to add${ex ? " — all of it is already in this cart" : othersHold ? " — the rest is on hold for others" : ""}.</div><div style="text-align:right"><button class="btn" data-q="cancel">OK</button></div>`}</div>`;
       document.body.appendChild(p);
       const inp = p.querySelector("#cqN"); if (inp) setTimeout(() => inp.focus(), 30);
       const done = v => { p.remove(); res(v); };
-      const ok = () => { const n = Number(inp.value); if (!inp.value || !Number.isInteger(n) || n < 1) return (p.querySelector("#cqE").textContent = "Enter how many to add."); if (n > max) return (p.querySelector("#cqE").textContent = "Only " + max + " available to add."); done(n); };
-      p.onclick = e => { const b = e.target.closest("[data-q]"); if (b) return b.dataset.q === "ok" ? ok() : b.dataset.q === "all" ? done(max) : done(null); if (e.target === p) done(null); };
-      if (inp) inp.onkeydown = e => { if (e.key === "Enter") ok(); if (e.key === "Escape") done(null); };
+      const pin = p.querySelector("#cqP");
+      const price = () => { const v = pin ? pin.value.trim() : ""; if (v === "") return { ok: true, v: "" }; const x = Number(v); return Number.isFinite(x) && x >= 0 ? { ok: true, v: Math.round(x * 100) / 100 } : { ok: false }; };
+      const ok = (all) => { const pr = price(); if (!pr.ok) return (p.querySelector("#cqE").textContent = "Enter a valid price (or leave it empty)."); if (all) return done({ n: max, price: pr.v });
+        const n = Number(inp.value); if (!inp.value || !Number.isInteger(n) || n < 1) return (p.querySelector("#cqE").textContent = "Enter how many to add."); if (n > max) return (p.querySelector("#cqE").textContent = "Only " + max + " available to add."); done({ n, price: pr.v }); };
+      p.onclick = e => { const b = e.target.closest("[data-q]"); if (b) return b.dataset.q === "ok" ? ok() : b.dataset.q === "all" ? ok(true) : done(null); if (e.target === p) done(null); };
+      [inp, pin].forEach(el => el && (el.onkeydown = e => { if (e.key === "Enter") ok(); if (e.key === "Escape") done(null); }));
     });
   }
   async function addTo(cart, r, n, quiet) {
     const ex = cart.items.find(i => i.listing_id === String(r.id));
-    if (n == null) { n = await askQty(cart, r); if (n == null) return { ok: false, msg: "cancelled" }; }
+    let px; // price each chosen in the popup ("" = no price yet); undefined when added without the popup
+    if (n == null) { const a = await askQty(cart, r); if (a == null) return { ok: false, msg: "cancelled" }; n = a.n; px = a.price; }
     const say = quiet ? () => { } : toast;
     const probe = ex || { listing_id: String(r.id), ref: r.ref, name: r.name };
     const want = ex ? Math.min(ex.qty + n, ex.avail) : Math.min(n, Number(r.qty) || n);
@@ -169,8 +175,8 @@ window.CART = (function () {
     const h = await hold(cart, probe, want);
     if (!h.ok) { if (!cart.items.length && !cart.form.email && !cart.form.name && !cart.last) S.carts = S.carts.filter(x => x !== cart); save(); say(h.msg); return { ok: false, msg: h.msg }; }
     changed();
-    if (ex) { ex.qty = want; say("On hold in " + label(cart, S.carts.indexOf(cart)) + " — quantity " + ex.qty); }
-    else { cart.items.push({ listing_id: String(r.id), account: r.account, name: r.name || "", mfg: r.mfg || "", ref: r.ref || "", exp: r.exp || "", uom: r.uom || "", uomPick: "", uomCount: "", avail: Number(r.qty) || 1, qty: want, price: r.price != null ? Number(r.price) : "" }); say("Added " + want + " and put on hold for " + label(cart, S.carts.indexOf(cart))); }
+    if (ex) { ex.qty = want; if (px !== undefined && px !== "") ex.price = px; say("On hold in " + label(cart, S.carts.indexOf(cart)) + " — quantity " + ex.qty); }
+    else { cart.items.push({ listing_id: String(r.id), account: r.account, name: r.name || "", mfg: r.mfg || "", ref: r.ref || "", exp: r.exp || "", uom: r.uom || "", uomPick: "", uomCount: "", avail: Number(r.qty) || 1, qty: want, price: px !== undefined && px !== "" ? px : r.price != null ? Number(r.price) : "" }); say("Added " + want + " and put on hold for " + label(cart, S.carts.indexOf(cart))); }
     cart.last = null; S.active = cart.id; save(); if (!quiet) { draw(); priceCtx(cart).then(() => paintPh(cart)); }
     return { ok: true, qty: want };
   }
