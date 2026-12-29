@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Connect your WhatsApp Business app number</title>
+<style>
+:root{--ink:#1d2733;--muted:#647387;--line:#e3e8ef;--blue:#185fa5;--green:#1b9e6b;--red:#c0392b}
+*{box-sizing:border-box}body{margin:0;background:#f4f6f9;color:var(--ink);font:15px/1.5 -apple-system,Segoe UI,Roboto,Arial,sans-serif}
+.wrap{max-width:640px;margin:32px auto;padding:0 16px}.panel{background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px}
+h1{font-size:21px;margin:0 0 6px}h2{font-size:15px;margin:20px 0 6px}.muted{color:var(--muted);font-size:13.5px}
+label{display:block;font-weight:600;font-size:13px;margin:14px 0 4px}input[type=text],input[type=password]{width:100%;padding:10px 11px;border:1px solid #cdd6df;border-radius:8px;font-size:15px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-weight:400;font-size:14px;margin-top:12px}
+button{border:0;border-radius:8px;padding:12px 18px;font-size:15px;font-weight:600;cursor:pointer;background:var(--blue);color:#fff;margin-top:18px}button:disabled{opacity:.5;cursor:default}
+.err{background:#fdecea;color:var(--red);border-radius:8px;padding:10px 12px;margin-top:14px;display:none}.ok{background:#e6f6ee;border-radius:8px;padding:14px;margin-top:14px;display:none}
+code,.key{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;word-break:break-all}.key{background:#f4f6f9;border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;max-height:120px;overflow:auto}
+ul{margin:6px 0 0 18px;padding:0}li{margin:3px 0}
+</style></head><body><div class="wrap"><div class="panel">
+<h1>Connect your WhatsApp Business app number</h1>
+<div class="muted" id="who">Checking your link…</div>
+<div id="form" style="display:none">
+<p>This connects the number you already use in the WhatsApp Business app to the WhatsApp Business Platform, and you keep using the app on your phone (Meta calls this coexistence). Your messages are delivered by Meta directly to your own server. They are not sent to or stored by SurgaMed.</p>
+<h2>Before you start</h2>
+<ul class="muted"><li>WhatsApp Business app version 2.24.17 or newer on the phone, and the phone in hand to scan a QR code.</li><li>Your server must already answer Meta's webhook verification request at the address below.</li><li>After connecting: disappearing messages, view-once and live location are turned off, broadcast lists become read-only, and linked devices must be re-linked.</li></ul>
+<label for="cb">Your delivery address (webhook URL, https)</label><input type="text" id="cb" placeholder="https://your-server.example/whatsapp/webhook" autocomplete="off"/>
+<label for="vt">Verify word your server expects</label><input type="password" id="vt" autocomplete="off"/>
+<label class="chk"><input type="checkbox" id="hist"/> <span>Also send my contacts and past chat history to my delivery address (you will be asked again inside the WhatsApp Business app).</span></label>
+<label class="chk"><input type="checkbox" id="key" checked/> <span>Show me an access key when I finish, so my own software can send messages through this number. It is shown once and not kept by SurgaMed.</span></label>
+<button id="go" disabled>Connect my number</button>
+<div class="muted" id="step" style="margin-top:10px"></div>
+</div>
+<div class="err" id="err"></div>
+<div class="ok" id="done"></div>
+</div></div>
+<script>
+const APP_ID="1231523598981623", GRAPH_VERSION="v25.0", CONFIG_ID="1435576072053641";
+const FN="https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/wa-partner-onboard";
+const K=new URLSearchParams(location.search).get("k")||"";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+function showErr(t){ $("err").textContent=t; $("err").style.display="block"; $("go").disabled=false; $("step").textContent=""; }
+async function call(body){ const r=await fetch(FN,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(Object.assign({k:K},body))}); return r.json(); }
+let sdkReady=false, linkOk=false, CODE=null, IDS=null, sent=false;
+function ready(){ $("go").disabled=!(sdkReady&&linkOk); }
+window.fbAsyncInit=function(){ FB.init({appId:APP_ID,autoLogAppEvents:true,xfbml:true,version:GRAPH_VERSION}); sdkReady=true; ready(); };
+(function(d,s,id){var js,fjs=d.getElementsByTagName(s)[0];if(d.getElementById(id))return;js=d.createElement(s);js.id=id;js.src="https://connect.facebook.net/en_US/sdk.js";fjs.parentNode.insertBefore(js,fjs);}(document,"script","facebook-jssdk"));
+call({op:"check"}).then(d=>{ if(d&&d.ok){ linkOk=true; $("who").textContent="Connection link for "+d.partner+", provided by SurgaMed."; $("form").style.display="block"; ready(); } else { $("who").textContent=""; showErr((d&&d.error)||"This link is not valid."); } }).catch(()=>{ $("who").textContent=""; showErr("Could not reach the server. Please reload the page."); });
+window.addEventListener("message",(event)=>{
+  let host=""; try{ host=new URL(event.origin).hostname; }catch(_){ return; }
+  if(!/facebook\.com$/.test(host)) return;
+  let data; try{ data=typeof event.data==="string"?JSON.parse(event.data):event.data; }catch(_){ return; }
+  if(!data||data.type!=="WA_EMBEDDED_SIGNUP") return;
+  if(/^FINISH/.test(String(data.event||""))){ const d2=data.data||{}; IDS={waba_id:d2.waba_id||"",phone_number_id:d2.phone_number_id||""}; finish(); }
+  else if(data.event==="CANCEL"){ showErr("The sign-up was cancelled"+(data.data&&data.data.current_step?(" at step "+data.data.current_step):"")+". Nothing was connected."); }
+  else if(data.event==="ERROR"){ showErr("Meta reported an error: "+((data.data&&data.data.error_message)||"unknown")+". Nothing was connected."); }
+});
+async function finish(){
+  if(sent||!CODE||!IDS) return; sent=true; $("step").textContent="Finishing the connection and pointing Meta at your server…";
+  try{
+    const d=await call({op:"connect",code:CODE,waba_id:IDS.waba_id,phone_number_id:IDS.phone_number_id,callback_url:$("cb").value.trim(),verify_token:$("vt").value,share_history:$("hist").checked,want_key:$("key").checked});
+    if(!d||!d.ok){ sent=false; CODE=null; IDS=null; showErr((d&&d.error)||"The connection could not be completed."); return; }
+    $("form").style.display="none"; $("step").textContent="";
+    let h='<b>Connected.</b> '+esc(d.verified_name||"")+' '+esc(d.display_phone||"")+'<ul><li>Still on the WhatsApp Business app: <b>'+(d.is_on_biz_app===true?"yes":String(d.is_on_biz_app))+'</b></li><li>Platform: <b>'+esc(d.platform_type||"")+'</b></li><li>Messages are delivered to: <code>'+esc(d.delivery_address)+'</code></li><li>WhatsApp account ID: <code>'+esc(d.waba_id)+'</code></li><li>Phone number ID: <code>'+esc(d.phone_number_id)+'</code></li>'+(d.history?'<li>Contacts: '+esc(d.history.contacts)+'; history: '+esc(d.history.history)+'</li>':'')+'</ul>';
+    if(d.access_token) h+='<h2>Your access key (shown once)</h2><div class="muted">Copy it into your own software now. It is not stored by SurgaMed and cannot be shown again.</div><div class="key" id="tok">'+esc(d.access_token)+'</div><button id="cp" style="margin-top:4px">Copy key</button>';
+    h+='<p class="muted" style="margin-top:14px">To disconnect later: WhatsApp Business app &gt; Settings &gt; Account &gt; Business Platform &gt; Disconnect Account.</p>';
+    $("done").innerHTML=h; $("done").style.display="block";
+    const cp=$("cp"); if(cp) cp.onclick=()=>{ navigator.clipboard.writeText($("tok").textContent).then(()=>{ cp.textContent="Copied"; }); };
+  }catch(e){ sent=false; showErr("Could not reach the server to finish. Nothing may have been connected; please try again."); }
+}
+$("go").addEventListener("click",()=>{
+  $("err").style.display="none";
+  const cb=$("cb").value.trim(); if(!/^https:\/\/[^ ]+\.[^ ]+/.test(cb)){ showErr("Enter your delivery address as a full https:// address."); return; }
+  if(!$("vt").value){ showErr("Enter the verify word your server expects."); return; }
+  $("go").disabled=true; CODE=null; IDS=null; sent=false; $("step").textContent="Complete the steps in the Meta window…";
+  FB.login(function(resp){
+    if(resp&&resp.authResponse&&resp.authResponse.code){ CODE=resp.authResponse.code; finish(); setTimeout(()=>{ if(!sent&&CODE&&!IDS) showErr("Meta did not return the account details. Please try again."); },20000); }
+    else if(!sent){ showErr("The Meta window was closed before finishing. Nothing was connected."); }
+  },{config_id:CONFIG_ID,response_type:"code",override_default_response_type:true,extras:{setup:{},featureType:"whatsapp_business_app_onboarding",sessionInfoVersion:"3"}});
+});
+</script></body></html>
