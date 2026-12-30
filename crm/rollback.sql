@@ -158,3 +158,6 @@ commit;
 -- 2026-12-30 · Steven (sgluck@) full access: reps.role='owner'; board_sub_admin/board_sub_status/crm_admin_carts/crm_admin_clear_cart accept sgluck (old defs '...@2026-12-30-sgluck' in crm_backup_fn_20261224).
 --   Undo role: update reps set role='rep' where lower(email)='sgluck@surgamed.com';
 -- 2026-12-30 · crm_new_arrivals p_scope 'rep:<id>' for owners. Old def: 'crm_new_arrivals@2026-12-30-repscope'.
+-- 2026-12-30 · board-actions v3.2 refresh_status + cron 'invoice-status-recheck' (hourly :41). Undo cron: select cron.unschedule('invoice-status-recheck');
+--   One-time run fixed sent_invoices statuses from PayPal (128 unpaid -> 39). Previous statuses aren't kept; PayPal is the source of truth.
+-- 2026-12-30 · crm_invoice_paid_hints(bigint[]). Undo: drop function public.crm_invoice_paid_hints(bigint[]);

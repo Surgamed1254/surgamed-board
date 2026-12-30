@@ -65,7 +65,9 @@ async function load(){
 }
 // shipped = ShipStation shipment found, or marked shipped by hand (pickup / Medstock drop-ship / shipped outside ShipStation)
 const SHIPK="SHIPPED";
-const isShipped=o=>!!o.shipment||!!MARKS[o.key+"|"+SHIPK];
+const CXLK="CANCELLED";
+const isShipped=o=>!!o.shipment||!!MARKS[o.key+"|"+SHIPK]||!!MARKS[o.key+"|"+CXLK];
+const ageDays=o=>(Date.now()-new Date(o.paid_at).getTime())/864e5;
 // hide orders whose every line is ticked (remembered on this device)
 let HIDEPICKED=(()=>{try{return localStorage.getItem("ord.hidePicked")==="1"}catch(_e){return false}})();
 const allPicked=o=>{const L=o.lines||[];return L.length>0&&L.every(l=>MARKS[o.key+"|"+l.line_key]);};
@@ -80,6 +82,7 @@ function render(){
   const nHid=ORD.filter(o=>!isShipped(o)&&allPicked(o)).length;
   const bar=TAB==="pick"?`<div class="row noprint" style="justify-content:flex-end;align-items:center;gap:12px;margin-bottom:10px"><label style="font-size:13px;white-space:nowrap"><input type="checkbox" id="hidePk" ${HIDEPICKED?"checked":""}> Hide fully picked orders${nHid?` (${nHid})`:""}</label><button class="btn" onclick="window.print()">Print pick list</button></div>`:"";
   if(!L.length){main.innerHTML=bar+`<div class="empty">${TAB==="pick"?(HIDEPICKED&&nHid?"Everything left is fully picked — untick “Hide fully picked orders” to see them.":"Nothing waiting to be picked."):"No shipped orders in this period."}</div>`;wireHide();return;}
+  const oldIdx=TAB==="pick"?L.findIndex(o=>ageDays(o)>14):-1;
   main.innerHTML=bar+L.map((o,oi)=>{
     const lines=o.lines||[],picked=lines.filter(l=>MARKS[o.key+"|"+l.line_key]).length,s=o.shipment;
     const head=`<div class="oh"><b>#${esc(o.number)}</b><span>${esc(o.customer||o.email||"")}</span><span class="mut">${esc(o.email&&o.customer?o.email:"")}</span><span class="sp"></span>
@@ -87,6 +90,7 @@ function render(){
       ${TAB==="pick"&&lines.length?`<span class="pill ${picked===lines.length?"paid":""}">${picked}/${lines.length} picked</span>`:""}
       ${TAB==="pick"&&lines.length&&picked<lines.length?`<button class="btn noprint" data-pickall="${esc(o.key)}" title="Tick every line of this order as picked">✓ Pick all</button>`:""}
       ${TAB==="pick"&&lines.length&&picked===lines.length?`<button class="btn noprint" data-unpickall="${esc(o.key)}" title="Untick every line">Unpick all</button>`:""}
+      ${TAB==="pick"?`<button class="btn noprint" data-cxl="${esc(o.key)}" title="The order was cancelled or refunded - take it off the pick list">✕ Cancelled</button>`:""}
       ${TAB==="pick"?`<button class="btn noprint" data-ship="${esc(o.key)}" title="For pickups, Medstock drop-ships or anything shipped outside ShipStation — moves it to Shipped">✓ Mark shipped</button>`:""}</div>`;
     const ship=o.ship_to?`<div class="trk mut">Ship to: ${esc(o.ship_to)}</div>`:"";
     const body=lines.length?lines.map(l=>{const m=MARKS[o.key+"|"+l.line_key],u=uomFmt(l.uom);return `<div class="ln${m&&TAB==="pick"?" done":""}">
@@ -98,7 +102,10 @@ function render(){
     const mk=MARKS[o.key+"|"+SHIPK];
     const manual=!s&&mk?`<div class="trk"><b>Marked shipped</b><span class="mut">by ${esc(mk.picked_by)} · ${esc(new Date(mk.picked_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))} (no ShipStation shipment found)</span><button class="btn" data-unship="${esc(o.key)}">Undo</button></div>`:"";
     const trk=s?`<div class="trk"><b>${esc(carrierName(s.carrier))}${s.service?" · "+esc(s.service):""}</b>${s.tracking?(trackUrl(s)?`<a href="${esc(trackUrl(s))}" target="_blank" rel="noopener">${esc(s.tracking)}</a>`:esc(s.tracking)):'<span class="mut">no tracking number</span>'}<span>Shipped ${esc(dshort(s.ship_date))}</span>${s.delivery_status?`<span class="pill ${/deliver/i.test(s.delivery_status)?"paid":""}">${esc(s.delivery_status)}</span>`:""}${s.to?`<span class="mut">to ${esc(s.to)}</span>`:""}</div>`:"";
-    return `<div class="ord">${head}${TAB==="pick"?ship:""}${body}${trk}${manual}</div>`;
+    const mkc=MARKS[o.key+"|"+CXLK];
+    const cxl=!s&&mkc?`<div class="trk"><b style="color:#b91c1c">Marked cancelled</b><span class="mut">by ${esc(mkc.picked_by)} · ${esc(new Date(mkc.picked_at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}))}</span><button class="btn" data-uncxl="${esc(o.key)}">Undo</button></div>`:"";
+    const sep=TAB==="pick"&&oi===oldIdx?`<h3 class="noprint" style="margin:22px 0 4px">Older than 2 weeks — ${L.length-oldIdx} order${L.length-oldIdx===1?"":"s"} with no shipment found</h3><div class="mut noprint" style="margin-bottom:10px;font-size:13px">These are usually shipped outside ShipStation, picked up, or cancelled. Mark each one so it leaves the list.</div>`:"";
+    return `${sep}<div class="ord">${head}${TAB==="pick"?ship:""}${body}${trk}${manual}${cxl}</div>`;
   }).join("");
   wireHide();
 }
@@ -115,11 +122,12 @@ main.addEventListener("click",async e=>{const pa=e.target.closest("[data-pickall
     const {data,error}=await sb.rpc("crm_pick_mark",{p_order_key:ok,p_line_key:l.line_key,p_picked:on});
     if(error||!data?.ok){fails++;continue;}if(on)MARKS[k]={picked_by:data.by,picked_at:new Date().toISOString()};else delete MARKS[k];}
   toast(fails?fails+" line(s) could not be saved":on?"Whole order marked picked":"All lines unticked");render();});
-main.addEventListener("click",async e=>{const b=e.target.closest("[data-ship],[data-unship]");if(!b)return;const on=!!b.dataset.ship,ok=b.dataset.ship||b.dataset.unship;
-  b.disabled=true;const {data,error}=await sb.rpc("crm_pick_mark",{p_order_key:ok,p_line_key:SHIPK,p_picked:on});
+main.addEventListener("click",async e=>{const b=e.target.closest("[data-ship],[data-unship],[data-cxl],[data-uncxl]");if(!b)return;
+  const d=b.dataset,key=d.ship||d.unship||d.cxl||d.uncxl,lk=(d.cxl||d.uncxl)?CXLK:SHIPK,on=!!(d.ship||d.cxl);
+  b.disabled=true;const {data,error}=await sb.rpc("crm_pick_mark",{p_order_key:key,p_line_key:lk,p_picked:on});
   if(error||!data?.ok){b.disabled=false;toast("Could not save");return;}
-  if(on)MARKS[ok+"|"+SHIPK]={picked_by:data.by,picked_at:new Date().toISOString()};else delete MARKS[ok+"|"+SHIPK];
-  toast(on?"Moved to Shipped":"Back on the pick list");render();});
+  if(on)MARKS[key+"|"+lk]={picked_by:data.by,picked_at:new Date().toISOString()};else delete MARKS[key+"|"+lk];
+  toast(on?(lk===CXLK?"Marked cancelled — moved off the pick list":"Moved to Shipped"):"Back on the pick list");render();});
 main.addEventListener("change",async e=>{const c=e.target.closest("[data-pick]");if(!c)return;const [ok,...rest]=c.dataset.pick.split("|");const lk=rest.join("|");
   const {data,error}=await sb.rpc("crm_pick_mark",{p_order_key:ok,p_line_key:lk,p_picked:c.checked});
   if(error||!data?.ok){toast("Could not save");c.checked=!c.checked;return;}

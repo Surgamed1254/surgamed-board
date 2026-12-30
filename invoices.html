@@ -10,6 +10,7 @@
   <select id="st"><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option><option value="all">All</option><option value="drafts">Drafts (not sent)</option></select>
   <select id="rep"><option value="all">All reps</option></select>
   <input id="q" type="search" placeholder="Search invoice #, customer, email" style="min-width:220px">
+  <button class="btn" id="recheck" title="Ask PayPal for the current status of every unpaid invoice (also runs every hour)">↻ Re-check with PayPal</button>
   <span class="mut">PayPal invoices, checked automatically</span>
 </div>
 <main id="main"><div class="empty">Loading…</div></main>
@@ -40,6 +41,10 @@ function trackUrl(s){
   return "";
 }
 const carrierName=c=>({stamps_com:"USPS",usps:"USPS",ups:"UPS",ups_walleted:"UPS",fedex:"FedEx",fedex_walleted:"FedEx",dhl_express:"DHL"})[String(c||"").toLowerCase()]||c||"";
+// clues that an "unpaid" invoice was paid another way (payment from the same customer after it was sent / a shipment to them)
+const HINT={},HASKED=new Set();
+async function fillHints(rows){const ids=rows.filter(i=>UNPAID.includes(i.status)&&!HASKED.has(i.id)).map(i=>i.id);if(!ids.length)return;ids.forEach(id=>HASKED.add(id));
+  const {data}=await sb.rpc("crm_invoice_paid_hints",{p_ids:ids});if(data&&Object.keys(data).length){Object.assign(HINT,data);if(document.getElementById("st").value!=="drafts")render();}}
 async function fillShip(rows){
   const ids=rows.filter(i=>PAID.includes(i.status)&&!ASKED.has(i.id)).map(i=>i.id); if(!ids.length)return;
   ids.forEach(id=>ASKED.add(id));
@@ -51,7 +56,9 @@ function statusCell(i,up,d){
   if(PAID.includes(i.status)&&s){const u=trackUrl(s),dl=/deliver/i.test(s.delivery_status||"");
     const lbl=(dl?"Delivered":"Shipped")+" ✓";
     return `${u?`<a class="pill paid shipbtn" target="_blank" rel="noopener" href="${esc(u)}" title="Open ${esc(carrierName(s.carrier))} tracking">${lbl}</a>`:`<span class="pill paid shipbtn">${lbl}</span>`}<div class="mut">${esc(dshort(s.ship_date))} · ${esc(carrierName(s.carrier))}${s.tracking?" "+esc(s.tracking):""}</div><div class="mut">Paid ${esc(dshort(i.paid_at))}</div>`;}
-  return `<span class="pill ${PAID.includes(i.status)?"paid":up&&d>7?"due":up?"":"gray"}">${esc(up?(d>7?"Unpaid "+d+"d":"Unpaid"):PAID.includes(i.status)?"Paid":i.status.toLowerCase())}</span>${i.paid_at?`<div class="mut">${esc(dshort(i.paid_at))}</div>`:""}${PAID.includes(i.status)&&ASKED.has(i.id)?'<div class="mut">Not shipped yet</div>':""}`;
+  const h=up?HINT[i.id]:null;
+  const hint=h?`${h.pay?`<div class="mut" style="color:${h.pay.same?"#1d7a3f":"inherit"}" title="${esc((h.pay.source||"PayPal")+" "+(h.pay.ref||""))}">💡 ${h.pay.same?"Same amount paid":"They paid"} ${money(h.pay.amount)} on ${esc(dshort(h.pay.date))}${h.pay.same?" — likely paid another way":""}</div>`:""}${h.ship?`<div class="mut">📦 Shipped to them ${esc(dshort(h.ship.date))}</div>`:""}`:"";
+  return `<span class="pill ${PAID.includes(i.status)?"paid":up&&d>7?"due":up?"":"gray"}">${esc(up?(d>7?"Unpaid "+d+"d":"Unpaid"):PAID.includes(i.status)?"Paid":i.status.toLowerCase())}</span>${i.paid_at?`<div class="mut">${esc(dshort(i.paid_at))}</div>`:""}${PAID.includes(i.status)&&ASKED.has(i.id)?'<div class="mut">Not shipped yet</div>':""}${hint}`;
 }
 let DRAFTS=null;
 async function renderDrafts(){
@@ -74,7 +81,7 @@ function render(){
   <td>${money(i.amount,i.currency)}</td><td>${statusCell(i,up,d)}</td>
   <td class="hide-sm">${esc(i.rep_name||"")}</td><td>${esc(dshort(i.sent_at))}</td>
   <td style="white-space:nowrap">${up?`<button class="btn acc" data-paid="${ALL.indexOf(i)}">Mark paid</button> <button class="btn" data-chg="${ALL.indexOf(i)}">Change</button> <button class="btn" data-fu="${ALL.indexOf(i)}">Follow up</button> <button class="btn" data-cxl="${ALL.indexOf(i)}" title="Cancel this unpaid invoice">Cancel</button>`:""}${i.payer_link&&/^https:\/\//.test(i.payer_link)?` <a class="btn" target="_blank" rel="noopener" href="${esc(i.payer_link)}">PayPal</a>`:""}</td></tr>`}).join("")}</tbody></table>`:'<div class="empty">No invoices here.</div>'}</div>`;
-  setTimeout(()=>fillShip(L.slice(0,600)),0);
+  setTimeout(()=>fillShip(L.slice(0,600)),0);setTimeout(()=>fillHints(L.slice(0,600)),0);
 }
 async function followUp(i){
   if(!i.customer_email)return alert("This invoice has no customer email to attach a lead to.");
@@ -95,6 +102,10 @@ main.addEventListener("click",e=>{const t=e.target.closest("button");if(!t)retur
   if(d.dsend)return INVACT.send(DRAFTS[+d.dsend].number);
   if(d.dchg){const x=DRAFTS[+d.dchg];return INVACT.change(x.number,x.id);}
   if(d.ddel)return INVACT.cancel(DRAFTS[+d.ddel].number,"DRAFT");});
+document.getElementById("recheck").onclick=async()=>{const b=document.getElementById("recheck");b.disabled=true;b.textContent="Checking with PayPal…";
+  try{const {data:{session}}=await sb.auth.getSession();const r=await fetch("https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/board-actions",{method:"POST",headers:{Authorization:"Bearer "+session.access_token,"content-type":"application/json"},body:JSON.stringify({op:"refresh_status",limit:200})});
+    const d=await r.json().catch(()=>({}));if(!d.ok)toast(d.error||"Couldn't reach PayPal");else{const ch=d.changed||[];toast(ch.length?ch.length+" invoice"+(ch.length===1?"":"s")+" updated: "+ch.slice(0,4).map(x=>"#"+x.num+" → "+String(x.to).toLowerCase().replace(/_/g," ")).join(", ")+(ch.length>4?"…":""):"Checked "+d.checked+" invoices — all up to date");Object.keys(HINT).forEach(k=>delete HINT[k]);HASKED.clear();await reload();}}
+  finally{b.disabled=false;b.textContent="↻ Re-check with PayPal";}};
 async function reload(){const {data,error}=await sb.rpc("crm_invoices",{lim:2000});if(!error)ALL=data||[];render();}
 window.addEventListener("crm-refresh",()=>setTimeout(reload,1500));
 ["st","rep"].forEach(id=>document.getElementById(id).onchange=render);document.getElementById("q").oninput=render;
