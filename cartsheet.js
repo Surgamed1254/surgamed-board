@@ -151,14 +151,28 @@ window.CARTSHEET = (function () {
         <td>${pill(l.status)}</td></tr>`).join("")}</tbody></table></div>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:12px;border-top:1px solid var(--line,#e2e8f0);padding-top:10px">
         <label>Put into <select id="csT"><option value="new">New cart</option>${carts.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} — ${c.items} item${c.items === 1 ? "" : "s"}</option>`).join("")}</select></label>
-        <label id="csNw">Customer name <input id="csN" placeholder="e.g. Alex Turjman"></label>
-        <label id="csEw">Email <input id="csE" placeholder="customer@hospital.org"></label>
+        <label id="csNw" style="position:relative">Customer name <input id="csN" placeholder="Type a name, company or email" autocomplete="off"></label>
+        <label id="csEw">Email <input id="csE" placeholder="customer@hospital.org" autocomplete="off"></label>
         <label>Price <select id="csPM"><option value="dm" ${PM === "dm" ? "selected" : ""}>DotMed price</option>${hasSheet ? `<option value="sheet" ${PM === "sheet" ? "selected" : ""}>Price on the sheet</option>` : ""}</select></label>
         <label>Discount % <input id="csDisc" type="number" min="0" max="100" step="0.5" value="${DISC || ""}" placeholder="optional" style="width:90px"></label>
         <span class="mut" id="csSum">${units} unit${units === 1 ? "" : "s"} · $${total.toFixed(2)}</span>
         <button class="btn pri" id="csGo" ${units ? "" : "disabled"}>Add to cart and hold</button>
       </div><div id="csRes" style="margin-top:8px"></div>`;
-      const tgt = $("csT"), syncT = () => { const n = tgt.value === "new"; $("csNw").style.display = n ? "" : "none"; $("csEw").style.display = n ? "" : "none"; }; tgt.onchange = syncT; syncT();
+      const tgt = $("csT"), syncT = () => { const n = tgt.value === "new"; $("csNw").style.display = n ? "" : "none"; $("csEw").style.display = n ? "" : "none"; if (!n) $("csSug").innerHTML = ""; }; tgt.onchange = syncT;
+      // customer lookup: typing a name, company or email in either box shows matching customers from the database; pick one to fill both, or keep typing for a new customer
+      $("csNw").parentNode.insertAdjacentHTML("afterend", '<div id="csSug" style="max-width:620px"></div>'); syncT();
+      let sugT = null, sugN = 0;
+      const findCust = async (raw) => {
+        const q = String(raw || "").trim().replace(/[,%()*"]/g, " "), box = $("csSug"), my = ++sugN;
+        if (q.length < 2) { box.innerHTML = ""; return; }
+        const { data } = await CRM.sb.from("customers").select("id,name,company,email,phone").is("deleted_at", null).is("merged_into", null).or(["name", "company", "email"].map((x) => `${x}.ilike.%${q}%`).join(",")).order("last_purchase_at", { ascending: false, nullsFirst: false }).limit(8);
+        if (my !== sugN) return;
+        const D = data || [];
+        box.innerHTML = D.length ? `<div class="sug">${D.map((x, i) => `<div data-ci="${i}"><b>${esc(x.company || x.name || x.email)}</b>${x.company && x.name ? " · " + esc(x.name) : ""} <span class="mut">${esc(x.email || "no email on file")}</span></div>`).join("")}<div data-ci="new" class="mut">➕ Keep “${esc(q)}” as a new customer</div></div>`
+          : `<div class="mut" style="font-size:12px;margin-top:4px">No customer found for “${esc(q)}” — it'll go in as a new customer.</div>`;
+        box.querySelectorAll("[data-ci]").forEach((el) => el.onclick = () => { if (el.dataset.ci !== "new") { const x = D[+el.dataset.ci]; $("csN").value = x.company || x.name || ""; if (x.email) $("csE").value = x.email; } box.innerHTML = ""; });
+      };
+      ["csN", "csE"].forEach((id) => { $(id).oninput = () => { clearTimeout(sugT); sugT = setTimeout(() => findCust($(id).value), 250); }; $(id).onkeydown = (e) => { if (e.key === "Escape") $("csSug").innerHTML = ""; }; });
       const resum = () => { const [u, tt] = sumUp(); $("csSum").textContent = u + " unit" + (u === 1 ? "" : "s") + " · $" + tt.toFixed(2) + (DISC > 0 ? " after " + DISC + "% off" : ""); $("csGo").disabled = !u; };
       $("csOut").querySelectorAll("[data-on]").forEach((el) => el.onchange = () => { LINES[+el.dataset.on].on = el.checked; resum(); });
       $("csPM").onchange = () => { PM = $("csPM").value; resum(); };
