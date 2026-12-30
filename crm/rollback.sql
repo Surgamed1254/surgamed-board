@@ -161,3 +161,9 @@ commit;
 -- 2026-12-30 · board-actions v3.2 refresh_status + cron 'invoice-status-recheck' (hourly :41). Undo cron: select cron.unschedule('invoice-status-recheck');
 --   One-time run fixed sent_invoices statuses from PayPal (128 unpaid -> 39). Previous statuses aren't kept; PayPal is the source of truth.
 -- 2026-12-30 · crm_invoice_paid_hints(bigint[]). Undo: drop function public.crm_invoice_paid_hints(bigint[]);
+-- 2026-12-30 · Shared customer carts (shop.html for customers, sharedcarts.html for reps, 🔗 Share with customer in the cart).
+-- Undo: drop function if exists public.shop_cart_get(text), public.shop_search(text,text,integer), public.shop_cart_set(text,text,integer,numeric,text),
+--   public.shop_cart_accept_counter(text,bigint), public.shop_cart_submit(text,text), public.crm_shared_cart_create(text,text,bigint,text,jsonb),
+--   public.crm_shared_carts_list(), public.crm_shared_cart_detail(bigint), public.crm_shared_cart_respond(bigint,text,numeric,text), public.crm_shared_cart_status(bigint,text),
+--   public._crm_cart_ok(bigint), public._shop_hold(crm_shared_carts,text,text,int), public._shop_items(bigint,boolean), public._shop_avail(text), public._shop_cart(text), public.crm_notify_rep(text,text);
+--   delete from crm_soft_holds where note like 'shared cart #%'; drop table if exists public.crm_shared_cart_items, public.crm_shared_carts;

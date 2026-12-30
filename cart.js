@@ -280,7 +280,7 @@ window.CART = (function () {
         <label>Note on invoice</label><input id="fn" value="${esc(f.note)}" placeholder="e.g. Ships via FedEx Ground">
         <div class="tot">Total ${money(total(c))}</div>
         <div id="confirm"></div>
-        <div class="row" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn pri" id="mkDraft">Create PayPal draft</button><button class="btn acc" id="mkSend">Create &amp; send to customer</button></div>
+        <div class="row" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn" id="mkShare" title="Send the customer a link: they see this cart, browse our stock, add items and offer a price per item">🔗 Share with customer</button><button class="btn pri" id="mkDraft">Create PayPal draft</button><button class="btn acc" id="mkSend">Create &amp; send to customer</button></div>
         <p class="mut">A draft can be reviewed in PayPal before sending. When the invoice is sent, the stock comes off DotMed automatically and you get the PayPal link on WhatsApp.</p>` : ""}` : "";
       body += `<div class="row" style="margin-top:10px"><button class="btn" id="delCart" style="color:var(--red)">${c.last && !c.items.length ? "Close this cart" : "Delete this cart"}</button></div>`;
     }
@@ -344,6 +344,8 @@ window.CART = (function () {
     let tm; $("#cs").oninput = e => { clearTimeout(tm); tm = setTimeout(() => findCust(e.target.value, d, c), 300); };
     if (!$("#mkDraft")) return;
     $("#mkDraft").onclick = () => { keep(); go(c, false); };
+    $("#mkShare").onclick = async () => { keep(); if (!window.SHARECART) await new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "sharecart.js?v=20261230a"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+      SHARECART.fromCart({ name: c.form.name || "", email: c.form.email || "", customer_id: c.form.custId || null, items: c.items.map(i => ({ listing_id: String(i.listing_id), qty: Number(i.qty) || 1, price: i.price === "" || i.price == null ? null : Number(i.price), account: i.account, name: i.name })) }); };
     $("#mkSend").onclick = () => { keep(); const err = check(c); if (err) return toast(err);
       $("#confirm").innerHTML = `<div class="res warn">Send invoice for <b>${money(total(c))}</b> to <b>${esc(c.form.email)}</b> now?${c.form.bill && c.form.bill.address_line_1 ? `<div class="mut" style="margin-top:4px">Bill to: ${esc([c.form.bill.company, c.form.bill.name, c.form.bill.address_line_1, c.form.bill.address_line_2, [c.form.bill.city, c.form.bill.state, c.form.bill.postal_code].filter(Boolean).join(" "), c.form.bill.country_code].filter(Boolean).join(", "))}</div>` : '<div class="mut" style="margin-top:4px">No invoice address entered.</div>'} PayPal emails it to the customer right away and the stock comes off DotMed.<div class="row" style="margin-top:8px"><button class="btn acc" id="yes">Yes, send it</button><button class="btn" id="no">Cancel</button></div></div>`;
       $("#yes").onclick = () => go(c, true); $("#no").onclick = () => $("#confirm").innerHTML = ""; };

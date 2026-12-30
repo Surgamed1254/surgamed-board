@@ -1,0 +1,91 @@
+<!doctype html><html><head>
+<script src="theme.js?v=20261230a"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SurgaMed — Customer carts</title>
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#1f4e78"><link rel="apple-touch-icon" href="app-icon-192.png">
+<link rel="stylesheet" href="crm.css?v=20261223j">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<style>
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid #cbd5e1;background:#fff;color:#1a2330;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.chip.on{background:#1f4e78;border-color:#1f4e78;color:#fff}
+.st{display:inline-block;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700;background:#e2efff;color:#1f4e78}
+.st.sub{background:#fef9c3;color:#854d0e}.st.closed,.st.expired{background:#eef1f5;color:#5a6b7b}.st.acc{background:#dcfce7;color:#166534}.st.dec{background:#fbeaea;color:#991b1b}
+html[data-theme="dark"] .st{background:#173058;color:#bfdbfe}html[data-theme="dark"] .st.sub{background:#3a2c0c;color:#fde68a}html[data-theme="dark"] .st.closed,html[data-theme="dark"] .st.expired{background:#24344f;color:#cbd5e1}html[data-theme="dark"] .st.acc{background:#0f3a28;color:#86efac}html[data-theme="dark"] .st.dec{background:#3a1717;color:#fecaca}
+tr.sel td{background:#eef4ff}html[data-theme="dark"] tr.sel td{background:#13284a}
+.thumb{width:48px;height:48px;object-fit:cover;border-radius:6px;border:1px solid var(--line,#e2e8f0);background:#f1f5f9}
+.acts{display:flex;gap:4px;flex-wrap:wrap;align-items:center}.acts input{width:80px}
+td .mut{font-size:12px}
+</style></head><body>
+<header></header>
+<div class="ctl">
+  <div class="chips" id="chips"></div>
+  <input id="q" type="search" placeholder="Search customer, title, rep" style="min-width:200px">
+  <button class="btn acc" id="newCart">+ New customer cart</button>
+</div>
+<main id="main"><div class="empty">Loading…</div></main>
+<script src="crm-common.js?v=20261230b"></script>
+<script src="cart.js?v=20261230b"></script>
+<script src="sharecart.js?v=20261230b"></script>
+<script src="assistant.js?v=20261222e"></script>
+<script>
+{
+const {sb,esc,money,dshort,toast}=CRM; CRM.header("Customer carts","sharedcarts.html");
+const main=document.getElementById("main"); let ALL=[],F="review",SEL=null,DET=null;
+const stLabel=c=>c.status==="submitted"?'<span class="st sub">✉️ Sent back</span>':c.status==="open"?'<span class="st">Open</span>':c.status==="expired"?'<span class="st expired">Expired</span>':'<span class="st closed">Closed</span>';
+const ago=t=>{if(!t)return"";const m=(Date.now()-new Date(t))/6e4;return m<60?Math.round(m)+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" d ago";};
+function chips(){const n={review:ALL.filter(c=>c.status==="submitted"||c.pending>0).length,open:ALL.filter(c=>c.status==="open").length,closed:ALL.filter(c=>c.status==="closed"||c.status==="expired").length,all:ALL.length};
+  document.getElementById("chips").innerHTML=[["review","Needs review"],["open","Open"],["closed","Closed"],["all","All"]].map(([k,l])=>`<button type="button" class="chip${F===k?" on":""}" data-f="${k}">${l} <span class="mut">${n[k]}</span></button>`).join("");
+  document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{F=b.dataset.f;render();});}
+function rows(){const q=document.getElementById("q").value.trim().toLowerCase();
+  return ALL.filter(c=>(F==="all"||(F==="review"&&(c.status==="submitted"||c.pending>0))||(F==="open"&&c.status==="open")||(F==="closed"&&(c.status==="closed"||c.status==="expired")))&&(!q||[c.customer,c.customer_email,c.title,c.rep].join(" ").toLowerCase().includes(q)));}
+function render(){chips();const R=rows();
+  main.innerHTML=(R.length?`<div class="box"><table><thead><tr><th>Customer</th><th>Status</th><th>Items</th><th>Offers to review</th><th>Total</th><th>Last activity</th><th class="hide-sm">Rep</th></tr></thead><tbody>${R.map(c=>`<tr data-id="${c.id}" class="${SEL===c.id?"sel":""}" style="cursor:pointer">
+    <td><b>${esc(c.customer||"Customer")}</b>${c.title?`<div class="mut">${esc(c.title)}</div>`:""}${c.customer_email&&c.customer!==c.customer_email?`<div class="mut">${esc(c.customer_email)}</div>`:""}</td>
+    <td>${stLabel(c)}${c.submitted?`<div class="mut">${esc(dshort(c.submitted))}</div>`:""}</td><td>${c.items}</td><td>${c.pending?`<b style="color:#b45309">${c.pending}</b>`:"—"}</td><td>${money(c.total)}</td>
+    <td class="mut">${c.last_customer?"Customer "+ago(c.last_customer):"Not opened yet"}</td><td class="hide-sm">${esc(c.rep||"")}</td></tr>`).join("")}</tbody></table></div>`
+   :`<div class="empty">${ALL.length?"Nothing here with this filter.":"No customer carts yet. In your cart, click <b>🔗 Share with customer</b>, or use <b>+ New customer cart</b> above."}</div>`)+`<div id="det"></div>`;
+  main.querySelectorAll("tr[data-id]").forEach(tr=>tr.onclick=()=>openCart(+tr.dataset.id));
+  if(SEL&&DET)drawDet();}
+async function load(){const {data}=await sb.rpc("crm_shared_carts_list");ALL=data||[];render();}
+async function openCart(id){SEL=id;history.replaceState(null,"","#c="+id);const {data}=await sb.rpc("crm_shared_cart_detail",{p_id:id});if(!data||!data.ok){toast((data&&data.error)||"Not found");return;}DET=data;render();
+  setTimeout(()=>document.getElementById("det")?.scrollIntoView({behavior:"smooth",block:"start"}),50);}
+const finalPrice=i=>i.status==="accepted"&&i.offer!=null?Number(i.offer):Number(i.price||0);
+function drawDet(){const c=DET.cart,I=DET.items||[],el=document.getElementById("det");if(!el)return;
+  const atList=I.reduce((t,i)=>t+i.qty*Number(i.price||0),0),fin=I.reduce((t,i)=>t+i.qty*finalPrice(i),0),pend=I.filter(i=>i.status==="pending").length;
+  const st=c.expires_at&&new Date(c.expires_at)<new Date()&&c.status!=="closed"?"expired":c.status;
+  el.innerHTML=`<div class="box" style="margin-top:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h2 style="margin:0">${esc(c.customer_name||c.customer_email||"Customer")}</h2>${stLabel({status:st})}
+    <span class="mut">${c.title?esc(c.title)+" · ":""}by ${esc(c.rep_name||"")} · link works until ${esc(dshort(c.expires_at))}</span><span style="flex:1"></span>
+    <button class="btn" id="dLink">🔗 Link</button><a class="btn" target="_blank" rel="noopener" href="${esc(SHARECART.linkFor(c.token))}">Open as customer</a>
+    ${st==="closed"||st==="expired"?'<button class="btn" id="dOpen">Reopen</button>':'<button class="btn" id="dClose" title="Removes the soft holds; the customer can no longer change it">Close cart</button>'}
+    <button class="btn acc" id="dLoad" ${I.length?"":"disabled"}>🛒 Load into my cart to invoice</button></div>
+    ${c.customer_message?`<div style="margin:10px 0;padding:10px;border-radius:8px;background:#fff7ed">💬 <b>Customer's message:</b> ${esc(c.customer_message)}</div>`:""}
+    <div class="mut" style="margin:8px 0">${I.length} item${I.length===1?"":"s"} · ${money(atList)} at list${fin!==atList?` · <b>${money(fin)}</b> with accepted offers`:""}${pend?` · <b style="color:#b45309">${pend} offer${pend===1?"":"s"} waiting for you</b>`:""}</div>
+    ${I.length?`<table><thead><tr><th></th><th>Item</th><th>Qty</th><th>Price</th><th>Their offer</th><th>Status</th><th>Your answer</th></tr></thead><tbody>${I.map(i=>`<tr>
+      <td>${i.photo?`<img class="thumb" src="${esc(i.photo)}" loading="lazy" alt="">`:""}</td>
+      <td><b>${esc(i.name||"Listing #"+i.listing_id)}</b><div class="mut">${esc([i.mfg,i.ref].filter(Boolean).join(" · "))}${i.exp?" · exp "+esc(i.exp):""}${i.uom?" · "+esc(i.uom):""}</div><div class="mut">#${esc(i.listing_id)} · ${esc(i.account||"")} · added by ${i.added_by==="rep"?"you":"customer"}${i.gone?' · <b style="color:#b91c1c">no longer in stock</b>':i.available<i.qty?` · <b style="color:#b45309">only ${i.available} left</b>`:""}</div></td>
+      <td>${i.qty}</td><td>${money(i.price)}${i.dotmed_price!=null&&Number(i.dotmed_price)!==Number(i.price)?`<div class="mut">DotMed ${money(i.dotmed_price)}</div>`:""}</td>
+      <td>${i.offer!=null?`<b>${money(i.offer)}</b>`:"—"}${i.note?`<div class="mut">“${esc(i.note)}”</div>`:""}</td>
+      <td>${i.status==="pending"?'<span class="st sub">Waiting for you</span>':i.status==="accepted"?'<span class="st acc">Accepted</span>':i.status==="countered"?`<span class="st">Countered ${money(i.counter)}</span>`:i.status==="declined"?'<span class="st dec">Declined</span>':'<span class="mut">No offer</span>'}${i.rep_note?`<div class="mut">You: “${esc(i.rep_note)}”</div>`:""}</td>
+      <td>${i.offer!=null?`<div class="acts"><button class="btn" data-acc="${i.id}">✓ Accept</button><input type="number" min="0" step="0.01" placeholder="$ counter" data-cv="${i.id}" value="${i.counter!=null?esc(String(i.counter)):""}"><button class="btn" data-ctr="${i.id}">Counter</button><button class="btn" data-dec="${i.id}">Decline</button>${i.status!=="pending"?`<button class="btn" data-rst="${i.id}" title="Back to waiting">↺</button>`:""}</div>
+        <input data-note="${i.id}" placeholder="Note to the customer (optional)" value="${esc(i.rep_note||"")}" style="width:100%;box-sizing:border-box;margin-top:4px;font-size:12px">`:'<span class="mut">—</span>'}</td></tr>`).join("")}</tbody></table>`:'<div class="empty">The customer hasn\'t added anything yet.</div>'}</div>`;
+  const $=q=>el.querySelector(q);
+  $("#dLink").onclick=()=>SHARECART.showLink(c.token,c.customer_name,c.customer_email,c.rep_name);
+  if($("#dClose"))$("#dClose").onclick=async()=>{const {data}=await sb.rpc("crm_shared_cart_status",{p_id:c.id,p_status:"closed"});if(data&&data.ok){toast("Closed — soft holds released");await load();openCart(c.id);}};
+  if($("#dOpen"))$("#dOpen").onclick=async()=>{const {data}=await sb.rpc("crm_shared_cart_status",{p_id:c.id,p_status:"open"});if(data&&data.ok){toast("Reopened for 30 more days");await load();openCart(c.id);}};
+  const act=async(id,action,counter)=>{const note=el.querySelector(`[data-note="${id}"]`);const {data,error}=await sb.rpc("crm_shared_cart_respond",{p_item_id:id,p_action:action,p_counter:counter==null?null:counter,p_note:note?note.value:null});
+    if(error||!data||!data.ok)return toast((error&&error.message)||(data&&data.error)||"Not saved");DET.items=data.items;await load();};
+  el.querySelectorAll("[data-acc]").forEach(b=>b.onclick=()=>act(+b.dataset.acc,"accept"));
+  el.querySelectorAll("[data-dec]").forEach(b=>b.onclick=()=>act(+b.dataset.dec,"decline"));
+  el.querySelectorAll("[data-rst]").forEach(b=>b.onclick=()=>act(+b.dataset.rst,"reset"));
+  el.querySelectorAll("[data-ctr]").forEach(b=>b.onclick=()=>{const v=Number(el.querySelector(`[data-cv="${b.dataset.ctr}"]`).value);if(!(v>=0)||el.querySelector(`[data-cv="${b.dataset.ctr}"]`).value==="")return toast("Enter your counter price");act(+b.dataset.ctr,"counter",v);});
+  $("#dLoad").onclick=async()=>{const live=I.filter(i=>!i.gone);
+    if(pend&&!confirm2())return;
+    const list=live.map(i=>({r:{id:i.listing_id,account:i.account,name:i.name,mfg:i.mfg,ref:i.ref,exp:i.exp,uom:i.uom,qty:Math.max(i.available,i.qty),held:0,price:finalPrice(i)},n:Math.min(i.qty,Math.max(i.available,1))}));
+    await CART.importItems({name:c.customer_name||"",email:c.customer_email||""},list);CART.open();toast("Loaded "+list.length+" item(s) — accepted offers at their price, the rest at list"+(I.length>live.length?" ("+(I.length-live.length)+" sold out, left out)":""));};
+  function confirm2(){return window.confirm(pend+" offer(s) still waiting for your answer will go in at the list price. Continue?");}
+}
+document.getElementById("q").oninput=render;
+document.getElementById("newCart").onclick=()=>SHARECART.fromCart({name:"",email:"",items:[]});
+(async()=>{const U=await CRM.start(main);if(!U)return;await load();const m=location.hash.match(/c=(\d+)/);if(m)openCart(+m[1]);})();
+}
+</script></body></html>

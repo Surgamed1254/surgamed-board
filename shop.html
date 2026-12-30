@@ -1,0 +1,141 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Your SurgaMed cart</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4"></script>
+<style>
+:root{--b:#1f4e78;--acc:#d6127e;--ink:#16202c;--mut:#5a6b7b;--line:#dde3ea;--bg:#f4f6f9;--card:#fff;--ok:#166534;--okb:#dcfce7;--warn:#854d0e;--warnb:#fef9c3}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+header{background:var(--b);color:#fff;padding:18px 16px}header .in{max-width:1000px;margin:0 auto}
+header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.9}
+main{max-width:1000px;margin:0 auto;padding:14px 12px 80px}
+h2{font-size:18px;margin:22px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.it{display:grid;grid-template-columns:64px 1fr;gap:12px}
+.it img,.ph{width:64px;height:64px;border-radius:8px;object-fit:cover;background:#eef1f5;border:1px solid var(--line)}
+.nm{font-weight:700}.mut{color:var(--mut);font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px}
+label.f{display:flex;flex-direction:column;font-size:12px;font-weight:700;color:var(--mut);gap:3px}
+input,textarea{font:inherit;padding:8px 10px;border:1px solid #b9c4d0;border-radius:8px;background:#fff;color:var(--ink)}
+input[type=number]{width:110px}
+.qty{display:flex;align-items:center;gap:4px}.qty button{width:34px;height:36px;font-size:18px;padding:0}
+button,.btn{font:inherit;font-weight:700;border:1px solid #b9c4d0;background:#fff;color:var(--ink);border-radius:8px;padding:8px 14px;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff}button.blue{background:var(--b);border-color:var(--b);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+.tag{display:inline-block;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700}
+.t-ok{background:var(--okb);color:var(--ok)}.t-w{background:var(--warnb);color:var(--warn)}.t-no{background:#fbeaea;color:#991b1b}.t-info{background:#e2efff;color:var(--b)}
+.sum{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px;margin:0 -12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;box-shadow:0 -4px 12px rgba(0,0,0,.06)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.empty{color:var(--mut);padding:20px;text-align:center}
+.err{background:#fbeaea;color:#991b1b;border-radius:10px;padding:14px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#16202c;color:#fff;padding:10px 16px;border-radius:10px;font-weight:700;display:none;z-index:9;max-width:90vw}
+@media (max-width:520px){input[type=number]{width:90px}}
+</style></head><body>
+<header><div class="in"><h1 id="hTitle">SurgaMed</h1><p id="hSub">Loading your cart…</p></div></header>
+<main id="main"></main>
+<div id="toast"></div>
+<script>
+(() => {
+const sb = supabase.createClient("https://ecjemcrpbzeocoiwslcu.supabase.co", "sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq", { auth: { persistSession: false, autoRefreshToken: false } });
+const T = new URLSearchParams(location.search).get("c") || "";
+const main = document.getElementById("main");
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = (n) => n == null || n === "" || isNaN(Number(n)) ? "—" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let tt; const toast = (m) => { const t = document.getElementById("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(tt); tt = setTimeout(() => t.style.display = "none", 2600); };
+let CART = null, ITEMS = [], RES = [], Q = "", OFF = 0, MORE = false;
+const unitOf = (u) => { u = String(u || "").trim(); return u ? (/^ea/i.test(u) ? "each" : "per " + u) : "each"; };
+const pic = (p) => p ? `<img src="${esc(p)}" loading="lazy" alt="">` : '<div class="ph"></div>';
+const closed = () => CART && CART.status === "closed";
+const effPrice = (i) => i.status === "accepted" && i.offer != null ? Number(i.offer) : Number(i.price || 0);
+
+function statusTag(i) {
+  if (i.offer == null) return "";
+  if (i.status === "accepted") return `<span class="tag t-ok">✓ ${esc(CART.rep)} accepted ${money(i.offer)}</span>`;
+  if (i.status === "countered") return `<span class="tag t-info">${esc(CART.rep)} offers ${money(i.counter)}</span> <button class="blue" data-acc="${i.id}">Accept ${money(i.counter)}</button>`;
+  if (i.status === "declined") return `<span class="tag t-no">Offer declined — list price applies</span>`;
+  return `<span class="tag t-w">Offer sent · waiting for ${esc(CART.rep)}</span>`;
+}
+function itemCard(i) {
+  const max = Math.max(i.available, 0);
+  return `<div class="card" data-li="${esc(i.listing_id)}"><div class="it">${pic(i.photo)}<div>
+    <div class="nm">${esc(i.name || "Item")}</div>
+    <div class="mut">${esc([i.mfg, i.ref ? "Ref " + i.ref : ""].filter(Boolean).join(" · "))}${i.exp ? " · Exp " + esc(i.exp) : ""}${i.uom ? " · " + esc(i.uom) : ""}</div>
+    <div class="mut">${i.gone ? '<b style="color:#991b1b">No longer available</b>' : money(i.price) + " " + unitOf(i.uom) + " · " + max + " available"}</div>
+    ${i.rep_note ? `<div class="mut" style="margin-top:4px">💬 ${esc(CART.rep)}: “${esc(i.rep_note)}”</div>` : ""}
+    <div style="margin-top:6px">${statusTag(i)}</div>
+    ${closed() ? `<div class="mut" style="margin-top:6px">Qty ${i.qty}${i.offer != null ? " · your offer " + money(i.offer) : ""}</div>` : `<div class="row">
+      <label class="f">Quantity<div class="qty"><button data-dn aria-label="Less">−</button><input type="number" min="1" max="${max}" value="${i.qty}" data-q aria-label="Quantity"><button data-up aria-label="More">+</button></div></label>
+      <label class="f">Your offer ${unitOf(i.uom)} (optional)<input type="number" min="0" step="0.01" placeholder="${money(i.price)}" value="${i.offer != null ? esc(String(i.offer)) : ""}" data-o></label>
+      <label class="f" style="flex:1;min-width:160px">Note (optional)<input data-n placeholder="e.g. need by Friday" value="${esc(i.note || "")}"></label>
+      <button data-save>Update</button><button data-rm title="Remove from cart">Remove</button></div>`}
+  </div></div></div>`;
+}
+function render() {
+  if (!CART) return;
+  document.getElementById("hTitle").textContent = CART.title || "Your SurgaMed cart";
+  document.getElementById("hSub").textContent = (CART.customer ? "For " + CART.customer + " · " : "") + "Prepared by " + CART.rep + " at SurgaMed";
+  const list = ITEMS.reduce((t, i) => t + i.qty * Number(i.price || 0), 0), withOff = ITEMS.reduce((t, i) => t + i.qty * effPrice(i), 0), offered = ITEMS.reduce((t, i) => t + i.qty * (i.offer != null && i.status !== "declined" ? Number(i.offer) : effPrice(i)), 0);
+  const waiting = ITEMS.filter((i) => i.status === "pending").length;
+  main.innerHTML = `
+    ${closed() ? `<div class="card">This cart is closed. Please contact ${esc(CART.rep)} if you'd like to make changes.</div>` : CART.status === "submitted" ? `<div class="card" style="border-color:#16a34a">✓ Sent to ${esc(CART.rep)} — they'll review your cart${waiting ? " and your offers" : ""} and get back to you. You can still make changes and send again.</div>` : `<div class="card mut">Add items from our inventory below, change quantities, and make an offer on any item if you'd like a different price. When you're ready, press <b>Send to ${esc(CART.rep)}</b>.</div>`}
+    <h2>Your cart (${ITEMS.length} item${ITEMS.length === 1 ? "" : "s"})</h2>
+    ${ITEMS.length ? ITEMS.map(itemCard).join("") : '<div class="card empty">Your cart is empty — search our inventory below to add items.</div>'}
+    ${closed() ? "" : `<div class="sum"><div><b>${money(withOff)}</b> <span class="mut">${withOff !== list ? "(list " + money(list) + ")" : "at list price"}${offered !== withOff ? " · " + money(offered) + " with your open offers" : ""}</span></div><span style="flex:1"></span>
+      <input id="msg" placeholder="Message for ${esc(CART.rep)} (optional)" value="${esc(CART.message || "")}" style="flex:1;min-width:200px">
+      <button class="pri" id="send" ${ITEMS.length ? "" : "disabled"}>Send to ${esc(CART.rep)}</button></div>
+    <h2>Browse our inventory</h2>
+    <div class="row" style="margin-top:0"><input id="q" type="search" placeholder="Search by description, manufacturer or Ref #" value="${esc(Q)}" style="flex:1;min-width:220px"><button class="blue" id="go">Search</button></div>
+    <div id="res" style="margin-top:10px"></div>`}
+    <p class="mut" style="margin-top:24px">Questions? Reply to ${esc(CART.rep)}${CART.rep_email ? ` at <a href="mailto:${esc(CART.rep_email)}">${esc(CART.rep_email)}</a>` : ""}. Prices in USD. Items are subject to availability until invoiced.</p>`;
+  wire(); drawRes();
+}
+function drawRes() {
+  const el = document.getElementById("res"); if (!el) return;
+  if (!RES.length) { el.innerHTML = `<div class="empty">${Q ? "No items match “" + esc(Q) + "”." : "Loading…"}</div>`; return; }
+  el.innerHTML = `<div class="grid">${RES.map((r, k) => `<div class="card"><div class="it">${pic(r.photo)}<div>
+    <div class="nm">${esc(r.name || "Item")}</div><div class="mut">${esc([r.mfg, r.ref ? "Ref " + r.ref : ""].filter(Boolean).join(" · "))}${r.exp ? " · Exp " + esc(r.exp) : ""}${r.uom ? " · " + esc(r.uom) : ""}</div>
+    <div style="margin:4px 0"><b>${money(r.price)}</b> <span class="mut">${unitOf(r.uom)} · ${r.available} available</span></div>
+    ${r.in_cart ? `<span class="tag t-ok">✓ In your cart (${r.in_cart})</span>` : r.available > 0 ? `<button class="blue" data-add="${k}">Add to cart</button>` : '<span class="mut">Not available right now</span>'}</div></div></div>`).join("")}</div>
+    ${MORE ? '<div style="text-align:center;margin-top:8px"><button id="more">Show more</button></div>' : ""}`;
+  el.querySelectorAll("[data-add]").forEach((b) => b.onclick = async () => { const r = RES[+b.dataset.add]; b.disabled = true; await setItem(r.listing_id, 1, null, null); });
+  const m = document.getElementById("more"); if (m) m.onclick = () => search(Q, OFF + 30);
+}
+function wire() {
+  main.querySelectorAll("[data-li]").forEach((card) => {
+    const li = card.dataset.li, it = ITEMS.find((x) => String(x.listing_id) === li); if (!it) return;
+    const q = card.querySelector("[data-q]"), o = card.querySelector("[data-o]"), n = card.querySelector("[data-n]");
+    const save = () => { const qty = Math.round(Number(q.value)); const off = o.value.trim() === "" ? null : Number(o.value);
+      if (!(qty >= 1)) return toast("Enter a quantity of 1 or more"); if (off != null && !(off >= 0)) return toast("Enter a valid offer"); setItem(li, qty, off, n.value); };
+    card.querySelector("[data-dn]")?.addEventListener("click", () => { q.value = Math.max(1, Number(q.value) - 1); save(); });
+    card.querySelector("[data-up]")?.addEventListener("click", () => { q.value = Math.min(Number(q.max) || 9999, Number(q.value) + 1); save(); });
+    card.querySelector("[data-save]")?.addEventListener("click", save);
+    [q, o, n].forEach((x) => x && x.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); }));
+    card.querySelector("[data-rm]")?.addEventListener("click", () => setItem(li, 0, null, null));
+  });
+  main.querySelectorAll("[data-acc]").forEach((b) => b.onclick = async () => { b.disabled = true; const { data } = await sb.rpc("shop_cart_accept_counter", { p_token: T, p_item_id: +b.dataset.acc }); if (data && data.ok) { ITEMS = data.items; toast("Accepted"); render(); } else toast((data && data.error) || "Something went wrong"); });
+  const s = document.getElementById("send"); if (s) s.onclick = async () => { s.disabled = true; const { data } = await sb.rpc("shop_cart_submit", { p_token: T, p_message: document.getElementById("msg").value });
+    if (data && data.ok) { toast("Sent to " + CART.rep); await load(); window.scrollTo({ top: 0, behavior: "smooth" }); } else { s.disabled = false; toast((data && data.error) || "Couldn't send"); } };
+  const g = document.getElementById("go"), qi = document.getElementById("q");
+  if (g) { g.onclick = () => search(qi.value.trim(), 0); qi.onkeydown = (e) => { if (e.key === "Enter") search(qi.value.trim(), 0); }; }
+}
+async function setItem(li, qty, offer, note) {
+  const { data, error } = await sb.rpc("shop_cart_set", { p_token: T, p_listing_id: String(li), p_qty: qty, p_offer: offer, p_note: note || null });
+  if (error || !data || !data.ok) { toast((error && "Something went wrong") || (data && data.error) || "Couldn't update"); await load(); return; }
+  ITEMS = data.items; if (CART.status === "submitted") CART.status = "open";
+  RES.forEach((r) => { const i = ITEMS.find((x) => String(x.listing_id) === String(r.listing_id)); r.in_cart = i ? i.qty : null; });
+  toast(qty <= 0 ? "Removed" : offer != null ? "Saved — your offer goes to " + CART.rep + " when you send the cart" : "Cart updated"); render();
+}
+async function search(q, off) {
+  Q = q; OFF = off; if (!off) { RES = []; drawRes(); }
+  const { data } = await sb.rpc("shop_search", { p_token: T, p_q: q, p_offset: off });
+  const rows = (data && data.rows) || []; RES = off ? RES.concat(rows) : rows; MORE = rows.length === 30; drawRes();
+}
+async function load() {
+  if (!T) { main.innerHTML = '<div class="err">This link is missing its cart code. Please use the full link your SurgaMed rep sent you.</div>'; document.getElementById("hSub").textContent = ""; return; }
+  const { data, error } = await sb.rpc("shop_cart_get", { p_token: T });
+  if (error || !data || !data.ok) { main.innerHTML = `<div class="err">${esc((data && data.error) || "We couldn't open this cart right now. Please try again in a minute.")}</div>`; document.getElementById("hSub").textContent = ""; return; }
+  CART = data.cart; ITEMS = data.items || []; render();
+}
+load().then(() => { if (CART && !closed()) search("", 0); });
+})();
+</script></body></html>
