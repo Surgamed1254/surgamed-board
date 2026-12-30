@@ -167,3 +167,4 @@ commit;
 --   public.crm_shared_carts_list(), public.crm_shared_cart_detail(bigint), public.crm_shared_cart_respond(bigint,text,numeric,text), public.crm_shared_cart_status(bigint,text),
 --   public._crm_cart_ok(bigint), public._shop_hold(crm_shared_carts,text,text,int), public._shop_items(bigint,boolean), public._shop_avail(text), public._shop_cart(text), public.crm_notify_rep(text,text);
 --   delete from crm_soft_holds where note like 'shared cart #%'; drop table if exists public.crm_shared_cart_items, public.crm_shared_carts;
+-- 2026-12-30 · shop_search: partial Ref # ignoring dashes/dots/spaces, Ref matches first (replaces the first version; same signature).
