@@ -132,10 +132,14 @@ window.CARTSHEET = (function () {
       drawReview();
     }
 
+    // pricing for the cart: DotMed price or the sheet's price, with an optional % discount already taken off each line
+    let PM = "dm", DISC = 0;
+    const unitPrice = (l, a) => { const base = PM === "sheet" && l.price != null ? l.price : (a.m.price != null ? Number(a.m.price) : null); if (base == null) return null; return Math.round(base * (1 - Math.min(Math.max(DISC, 0), 100) / 100) * 100) / 100; };
+    const sumUp = () => { const u = LINES.reduce((t, l) => t + (l.on ? l.got : 0), 0), tt = LINES.reduce((t, l) => t + (l.on ? l.alloc.reduce((s2, a) => s2 + a.n * (unitPrice(l, a) || 0), 0) : 0), 0); return [u, tt]; };
     function drawReview() {
       const carts = (window.CART && CART.listCarts ? CART.listCarts() : []);
       const ok = LINES.filter((l) => l.status === "ok").length, part = LINES.filter((l) => l.status === "partial").length, nf = LINES.filter((l) => l.status === "notfound").length, nofree = LINES.filter((l) => l.status === "nofree").length;
-      const units = LINES.reduce((t, l) => t + (l.on ? l.got : 0), 0), total = LINES.reduce((t, l) => t + (l.on ? l.alloc.reduce((s, a) => s + a.n * Number(a.m.price || 0), 0) : 0), 0);
+      const [units, total] = sumUp(), hasSheet = LINES.some((l) => l.price != null);
       const pill = (s) => s === "ok" ? '<span class="pill paid">All found</span>' : s === "partial" ? '<span class="pill due">Short</span>' : s === "nofree" ? '<span class="pill due">None free</span>' : '<span class="pill gray">Not found</span>';
       $("csOut").innerHTML = `<div class="mut" style="margin-bottom:6px"><b>${LINES.length}</b> line${LINES.length > 1 ? "s" : ""} ordered · ${ok} all found · ${part} short · ${nofree} none free · ${nf} not found</div>
       <div style="overflow:auto"><table><thead><tr><th></th><th>On the sheet</th><th>Wanted</th><th>Our stock</th><th>Adding</th><th>Status</th></tr></thead><tbody>${LINES.map((l, i) => `<tr>
@@ -149,13 +153,19 @@ window.CARTSHEET = (function () {
         <label>Put into <select id="csT"><option value="new">New cart</option>${carts.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} — ${c.items} item${c.items === 1 ? "" : "s"}</option>`).join("")}</select></label>
         <label id="csNw">Customer name <input id="csN" placeholder="e.g. Alex Turjman"></label>
         <label id="csEw">Email <input id="csE" placeholder="customer@hospital.org"></label>
+        <label>Price <select id="csPM"><option value="dm" ${PM === "dm" ? "selected" : ""}>DotMed price</option>${hasSheet ? `<option value="sheet" ${PM === "sheet" ? "selected" : ""}>Price on the sheet</option>` : ""}</select></label>
+        <label>Discount % <input id="csDisc" type="number" min="0" max="100" step="0.5" value="${DISC || ""}" placeholder="optional" style="width:90px"></label>
         <span class="mut" id="csSum">${units} unit${units === 1 ? "" : "s"} · $${total.toFixed(2)}</span>
         <button class="btn pri" id="csGo" ${units ? "" : "disabled"}>Add to cart and hold</button>
       </div><div id="csRes" style="margin-top:8px"></div>`;
       const tgt = $("csT"), syncT = () => { const n = tgt.value === "new"; $("csNw").style.display = n ? "" : "none"; $("csEw").style.display = n ? "" : "none"; }; tgt.onchange = syncT; syncT();
-      $("csOut").querySelectorAll("[data-on]").forEach((el) => el.onchange = () => { LINES[+el.dataset.on].on = el.checked; const u = LINES.reduce((t, l) => t + (l.on ? l.got : 0), 0), tt = LINES.reduce((t, l) => t + (l.on ? l.alloc.reduce((s, a) => s + a.n * Number(a.m.price || 0), 0) : 0), 0); $("csSum").textContent = u + " unit" + (u === 1 ? "" : "s") + " · $" + tt.toFixed(2); $("csGo").disabled = !u; });
+      const resum = () => { const [u, tt] = sumUp(); $("csSum").textContent = u + " unit" + (u === 1 ? "" : "s") + " · $" + tt.toFixed(2) + (DISC > 0 ? " after " + DISC + "% off" : ""); $("csGo").disabled = !u; };
+      $("csOut").querySelectorAll("[data-on]").forEach((el) => el.onchange = () => { LINES[+el.dataset.on].on = el.checked; resum(); });
+      $("csPM").onchange = () => { PM = $("csPM").value; resum(); };
+      $("csDisc").oninput = () => { const v = Number($("csDisc").value); DISC = Number.isFinite(v) && v > 0 ? Math.min(v, 100) : 0; resum(); };
+      resum();
       $("csGo").onclick = async () => {
-        const list = LINES.filter((l) => l.on).flatMap((l) => l.alloc.map((a) => ({ n: a.n, r: { id: a.m.id, account: a.m.account, name: a.m.name, mfg: a.m.mfg, ref: a.m.model || a.m.sku || "", exp: a.m.exp_date || "", uom: CRM.uomFmt ? CRM.uomFmt(a.m.uom) : a.m.uom || "", qty: a.m.quantity, price: a.m.price } })));
+        const list = LINES.filter((l) => l.on).flatMap((l) => l.alloc.map((a) => ({ n: a.n, r: { id: a.m.id, account: a.m.account, name: a.m.name, mfg: a.m.mfg, ref: a.m.model || a.m.sku || "", exp: a.m.exp_date || "", uom: CRM.uomFmt ? CRM.uomFmt(a.m.uom) : a.m.uom || "", qty: a.m.quantity, price: unitPrice(l, a) } })));
         if (!list.length) return;
         $("csGo").disabled = true; $("csRes").innerHTML = '<div class="mut">Adding and placing holds…</div>';
         const target = tgt.value === "new" ? { name: $("csN").value.trim(), email: $("csE").value.trim() } : { cartId: tgt.value };
