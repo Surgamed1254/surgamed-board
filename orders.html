@@ -66,20 +66,27 @@ async function load(){
 // shipped = ShipStation shipment found, or marked shipped by hand (pickup / Medstock drop-ship / shipped outside ShipStation)
 const SHIPK="SHIPPED";
 const isShipped=o=>!!o.shipment||!!MARKS[o.key+"|"+SHIPK];
+// hide orders whose every line is ticked (remembered on this device)
+let HIDEPICKED=(()=>{try{return localStorage.getItem("ord.hidePicked")==="1"}catch(_e){return false}})();
+const allPicked=o=>{const L=o.lines||[];return L.length>0&&L.every(l=>MARKS[o.key+"|"+l.line_key]);};
 function list(){
   const q=document.getElementById("q").value.toLowerCase().trim(),src=document.getElementById("src").value;
-  return ORD.filter(o=>(TAB==="pick"?!isShipped(o):isShipped(o))&&(!src||o.source===src)&&(!q||JSON.stringify([o.number,o.customer,o.email,o.rep,(o.lines||[]).map(l=>[l.name,l.ref,l.listing_id])]).toLowerCase().includes(q)));
+  return ORD.filter(o=>(TAB==="pick"?!isShipped(o)&&!(HIDEPICKED&&allPicked(o)):isShipped(o))&&(!src||o.source===src)&&(!q||JSON.stringify([o.number,o.customer,o.email,o.rep,(o.lines||[]).map(l=>[l.name,l.ref,l.listing_id])]).toLowerCase().includes(q)));
 }
 function render(){
   const L=list(),toPick=ORD.filter(o=>!isShipped(o)).length,shipped=ORD.length-toPick;
   document.getElementById("tPick").textContent="To pick ("+toPick+")";document.getElementById("tShip").textContent="Shipped ("+shipped+")";
   document.getElementById("sum").textContent=U.all?"All orders":"Your invoices";
-  if(!L.length){main.innerHTML=`<div class="empty">${TAB==="pick"?"Nothing waiting to be picked.":"No shipped orders in this period."}</div>`;return;}
-  main.innerHTML=(TAB==="pick"?'<div class="row" style="justify-content:flex-end;margin-bottom:10px"><button class="btn" onclick="window.print()">Print pick list</button></div>':"")+L.map((o,oi)=>{
+  const nHid=ORD.filter(o=>!isShipped(o)&&allPicked(o)).length;
+  const bar=TAB==="pick"?`<div class="row noprint" style="justify-content:flex-end;align-items:center;gap:12px;margin-bottom:10px"><label style="font-size:13px;white-space:nowrap"><input type="checkbox" id="hidePk" ${HIDEPICKED?"checked":""}> Hide fully picked orders${nHid?` (${nHid})`:""}</label><button class="btn" onclick="window.print()">Print pick list</button></div>`:"";
+  if(!L.length){main.innerHTML=bar+`<div class="empty">${TAB==="pick"?(HIDEPICKED&&nHid?"Everything left is fully picked — untick “Hide fully picked orders” to see them.":"Nothing waiting to be picked."):"No shipped orders in this period."}</div>`;wireHide();return;}
+  main.innerHTML=bar+L.map((o,oi)=>{
     const lines=o.lines||[],picked=lines.filter(l=>MARKS[o.key+"|"+l.line_key]).length,s=o.shipment;
     const head=`<div class="oh"><b>#${esc(o.number)}</b><span>${esc(o.customer||o.email||"")}</span><span class="mut">${esc(o.email&&o.customer?o.email:"")}</span><span class="sp"></span>
       <span class="mut">${o.source==="dotmed"?"DotMed checkout":"PayPal invoice"} · paid ${esc(dshort(o.paid_at))}${o.rep?" · "+esc(o.rep):""} · ${money(o.total,o.currency)}</span>
       ${TAB==="pick"&&lines.length?`<span class="pill ${picked===lines.length?"paid":""}">${picked}/${lines.length} picked</span>`:""}
+      ${TAB==="pick"&&lines.length&&picked<lines.length?`<button class="btn noprint" data-pickall="${esc(o.key)}" title="Tick every line of this order as picked">✓ Pick all</button>`:""}
+      ${TAB==="pick"&&lines.length&&picked===lines.length?`<button class="btn noprint" data-unpickall="${esc(o.key)}" title="Untick every line">Unpick all</button>`:""}
       ${TAB==="pick"?`<button class="btn noprint" data-ship="${esc(o.key)}" title="For pickups, Medstock drop-ships or anything shipped outside ShipStation — moves it to Shipped">✓ Mark shipped</button>`:""}</div>`;
     const ship=o.ship_to?`<div class="trk mut">Ship to: ${esc(o.ship_to)}</div>`:"";
     const body=lines.length?lines.map(l=>{const m=MARKS[o.key+"|"+l.line_key],u=uomFmt(l.uom);return `<div class="ln${m&&TAB==="pick"?" done":""}">
@@ -93,6 +100,7 @@ function render(){
     const trk=s?`<div class="trk"><b>${esc(carrierName(s.carrier))}${s.service?" · "+esc(s.service):""}</b>${s.tracking?(trackUrl(s)?`<a href="${esc(trackUrl(s))}" target="_blank" rel="noopener">${esc(s.tracking)}</a>`:esc(s.tracking)):'<span class="mut">no tracking number</span>'}<span>Shipped ${esc(dshort(s.ship_date))}</span>${s.delivery_status?`<span class="pill ${/deliver/i.test(s.delivery_status)?"paid":""}">${esc(s.delivery_status)}</span>`:""}${s.to?`<span class="mut">to ${esc(s.to)}</span>`:""}</div>`:"";
     return `<div class="ord">${head}${TAB==="pick"?ship:""}${body}${trk}${manual}</div>`;
   }).join("");
+  wireHide();
 }
 window.noPhoto=img=>{const d=document.createElement("div");d.className="nophoto";d.textContent="No photo";img.replaceWith(d);};
 function bigPhoto(src,cap){
@@ -100,6 +108,13 @@ function bigPhoto(src,cap){
   document.body.appendChild(ov);const close=()=>{ov.remove();document.removeEventListener("keydown",k);};const k=e=>{if(e.key==="Escape")close();};document.addEventListener("keydown",k);ov.onclick=close;
 }
 main.addEventListener("click",e=>{const im=e.target.closest("[data-big]");if(!im)return;const [oi,lk]=im.dataset.big.split("|");const o=list()[+oi];const l=(o.lines||[]).find(x=>x.line_key===lk);if(l)bigPhoto(l.photo,[l.mfg,l.ref,l.name].filter(Boolean).join(" · "));});
+function wireHide(){const h=document.getElementById("hidePk");if(h)h.onchange=()=>{HIDEPICKED=h.checked;try{localStorage.setItem("ord.hidePicked",HIDEPICKED?"1":"0")}catch(_e){}render();};}
+main.addEventListener("click",async e=>{const pa=e.target.closest("[data-pickall],[data-unpickall]");if(!pa)return;const on=!!pa.dataset.pickall,ok=pa.dataset.pickall||pa.dataset.unpickall;
+  const o=ORD.find(x=>x.key===ok);if(!o)return;pa.disabled=true;let fails=0;
+  for(const l of (o.lines||[])){const k=ok+"|"+l.line_key;if(on===!!MARKS[k])continue;
+    const {data,error}=await sb.rpc("crm_pick_mark",{p_order_key:ok,p_line_key:l.line_key,p_picked:on});
+    if(error||!data?.ok){fails++;continue;}if(on)MARKS[k]={picked_by:data.by,picked_at:new Date().toISOString()};else delete MARKS[k];}
+  toast(fails?fails+" line(s) could not be saved":on?"Whole order marked picked":"All lines unticked");render();});
 main.addEventListener("click",async e=>{const b=e.target.closest("[data-ship],[data-unship]");if(!b)return;const on=!!b.dataset.ship,ok=b.dataset.ship||b.dataset.unship;
   b.disabled=true;const {data,error}=await sb.rpc("crm_pick_mark",{p_order_key:ok,p_line_key:SHIPK,p_picked:on});
   if(error||!data?.ok){b.disabled=false;toast("Could not save");return;}
