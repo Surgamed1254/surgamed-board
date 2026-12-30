@@ -61,8 +61,18 @@ window.ARRIVALS = (function () {
   function wireDd() { if (ddWired) return; ddWired = true;
     document.addEventListener("click", (e) => { document.querySelectorAll("details.dd[open]").forEach((d) => { if (!d.contains(e.target) || (e.target.closest(".ddm") && !e.target.closest("label"))) d.open = false; }); });
     document.addEventListener("toggle", (e) => { const d = e.target; if (d.matches && d.matches("details.dd") && d.open) document.querySelectorAll("details.dd[open]").forEach((o) => { if (o !== d) o.open = false; }); }, true); }
+  // Today redraws its page every 2 minutes; keep this panel (and its state) instead of rebuilding it, and refresh quietly
+  let LIVE = null, QUIET = false;
+  async function quietRefresh(box) {
+    if (QUIET) return; QUIET = true;
+    try { const sig = () => JSON.stringify(DATA.map((r) => [r.want_id, r.listing_id, r.seen, r.quantity, r.held]));
+      const before = sig(); await load(); if (sig() !== before && !box.querySelector("details.dd[open]") && !document.getElementById("saOv") && !document.getElementById("muOv")) draw(box, false);
+    } catch (_e) { /* keep what is on screen */ } finally { QUIET = false; }
+  }
   function mount(sel) {
-    const box = typeof sel === "string" ? document.querySelector(sel) : sel; if (!box) return; css(); wireDd();
+    const box0 = typeof sel === "string" ? document.querySelector(sel) : sel; if (!box0) return;
+    if (LIVE && LIVE !== box0) { box0.replaceWith(LIVE); quietRefresh(LIVE); return; }
+    const box = box0; LIVE = box; css(); wireDd();
     box.innerHTML = `<div class="box" style="border:2px solid #16a34a33"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">🆕 New in stock for your customers' requests <small id="arrSum"></small>
       <span class="arr-bar">
         <select id="arrScope" title="Show only your customers' requests, or every rep's"><option value="mine">My customers</option><option value="all">Everyone's (all reps)</option></select>
@@ -75,6 +85,13 @@ window.ARRIVALS = (function () {
     const sc = box.querySelector("#arrScope"), dy = box.querySelector("#arrDays");
     const md = box.querySelector("#arrMode"); md.value = MODE;
     if (![...dy.options].some((o) => o.value === String(DAYS))) DAYS = 14;
+    // owners (Meir, Steven) can also pick one rep
+    (async () => { try { const { data: R } = await sb.from("reps").select("id,name,email,role").is("deleted_at", null).order("name");
+      let myEmail = String(CRM.ME || ""); if (!myEmail) { try { const { data: ss } = await sb.auth.getSession(); myEmail = (ss && ss.session && ss.session.user.email) || ""; } catch (_e) { } }
+      const me = (R || []).find((r) => String(r.email || "").toLowerCase() === myEmail.toLowerCase());
+      if (!me || me.role !== "owner") return;
+      sc.insertAdjacentHTML("beforeend", `<optgroup label="One rep">${(R || []).filter((r) => r.id !== me.id && !/main office/i.test(r.name)).map((r) => `<option value="rep:${r.id}">${esc(r.name)}</option>`).join("")}</optgroup>`);
+      sc.value = SCOPE; } catch (_e) { } })();
     sc.value = SCOPE; dy.value = String(DAYS);
     const chs = box.querySelector("#arrCh"); chs.value = CH;
     chs.onchange = () => { CH = chs.value; try { localStorage.setItem("arr.ch", CH); } catch (_e) { } draw(box, false); badge(); };

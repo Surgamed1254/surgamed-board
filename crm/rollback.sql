@@ -155,3 +155,6 @@ commit;
 -- 2026-12-29 · crm_orders shipment matching (PayPal txn id via purchases; DotMed by buyer email + ship date). Undo: run def from crm_backup_fn_20261224 where name='crm_orders@2026-12-29'.
 -- 2026-12-29 · Yatham #...258DC re-linked; old links saved in crm_backup_links_20261229.
 -- 2026-12-29 · board-actions v3.1 (upload report_phone). Undo: redeploy v3 from crm/board-actions.ts history (only the upload block changed).
+-- 2026-12-30 · Steven (sgluck@) full access: reps.role='owner'; board_sub_admin/board_sub_status/crm_admin_carts/crm_admin_clear_cart accept sgluck (old defs '...@2026-12-30-sgluck' in crm_backup_fn_20261224).
+--   Undo role: update reps set role='rep' where lower(email)='sgluck@surgamed.com';
+-- 2026-12-30 · crm_new_arrivals p_scope 'rep:<id>' for owners. Old def: 'crm_new_arrivals@2026-12-30-repscope'.

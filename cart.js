@@ -212,9 +212,9 @@ window.CART = (function () {
     draw(); renewAll().then(diff => { if (diff) draw(); }); if (C()) { const cc = C(); priceCtx(cc).then(() => paintPh(cc)); }
   }
   // ---------- override for Meir: every rep's carts, clear any of them (holds freed; the cart disappears from that rep's devices) ----------
-  const ADMIN = "mweinreb@surgamed.com";
+  const ADMINS = ["mweinreb@surgamed.com", "sgluck@surgamed.com"];
   async function adminCarts() {
-    if (me() !== ADMIN) return;
+    if (!ADMINS.includes(me())) return;
     const old = document.getElementById("admCarts"); if (old) old.remove();
     const p = document.createElement("div"); p.id = "admCarts"; p.className = "ov"; p.style.zIndex = 90;
     p.innerHTML = `<div class="drw" style="max-width:760px"><div class="row" style="justify-content:space-between"><h3 style="margin:0">All reps' carts</h3><button class="btn" data-ax>Close</button></div>
@@ -256,7 +256,7 @@ window.CART = (function () {
   }
   function _draw(d) {
     const c = C();
-    const tabs = `<div class="tabs">${S.carts.map((x, n) => `<button class="tab${x.id === S.active ? " on" : ""}" data-tab="${x.id}">${esc(label(x, n))} · ${x.items.length}</button>`).join("")}<button class="tab" data-tab="new">+ New cart</button>${me() === ADMIN ? `<button class="tab" data-tab="admin" style="border-color:#b91c1c;color:#b91c1c" title="See and clear any rep's cart">All reps' carts</button>` : ""}</div>`;
+    const tabs = `<div class="tabs">${S.carts.map((x, n) => `<button class="tab${x.id === S.active ? " on" : ""}" data-tab="${x.id}">${esc(label(x, n))} · ${x.items.length}</button>`).join("")}<button class="tab" data-tab="new">+ New cart</button>${ADMINS.includes(me()) ? `<button class="tab" data-tab="admin" style="border-color:#b91c1c;color:#b91c1c" title="See and clear any rep's cart">All reps' carts</button>` : ""}</div>`;
     let body = "";
     if (!c) body = `<div class="empty">No carts yet. Use “Add to cart” on SurgaMed or ShortDated items, or start a cart for a customer with “+ New cart”.</div>`;
     else {

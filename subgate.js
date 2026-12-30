@@ -13,7 +13,7 @@
   if(window.__SG_SUBGATE) return; window.__SG_SUBGATE=1;
   var SB_URL="https://ecjemcrpbzeocoiwslcu.supabase.co";
   var SB_KEY="sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq";
-  var OWNER="mweinreb@surgamed.com";
+  var OWNER="mweinreb@surgamed.com", OWNERS=["mweinreb@surgamed.com","sgluck@surgamed.com"];
   var TK="sg_sub_token", NM="sg_sub_name", FL="sg_sub_full", SC="sg_sub_scope";
   function ownScope(){ try{ var s=sess(); return (s&&localStorage.getItem("sg_own_scope:"+s.email))||""; }catch(e){ return ""; } }
   function scopeNow(){ try{ var o=ownScope(); if(o) return o; return (subTok()&&(localStorage.getItem(SC)||sessionStorage.getItem(SC)))||""; }catch(e){ return ""; } }
@@ -40,7 +40,7 @@
     var b=document.createElement("div"); b.textContent="Read-only login: you can look up customers and leads, but nothing can be changed or sent."; b.style.cssText="background:#fff7e0;border-bottom:1px solid #f0d58a;color:#6b4e00;font:13px -apple-system,Segoe UI,Arial,sans-serif;padding:7px 14px;text-align:center"; document.body.insertBefore(b,document.body.firstChild); }
   function onLeadBoard(){ return /(^|\/)leads\.html$/i.test(location.pathname)||/\/surgamed-board\/(index\.html)?$/i.test(location.pathname); }
   function scopeBlock(){ showCover('<h3 style="margin:0 0 6px;font-size:18px">Lead board only</h3><div style="color:#5a6b7b;font-size:13.5px;margin-bottom:16px">Your login opens the lead board. This page is not included.</div><button id="sgToLB" style="'+BT+'">Go to the lead board</button><div style="text-align:center;margin-top:10px"><button id="sgOut2" style="'+LK+'">Log out</button></div>'); document.getElementById("sgToLB").onclick=function(){ location.href="leads.html"; }; document.getElementById("sgOut2").onclick=function(){ var t=subTok(); clearSub(); rpc("board_sub_logout",{p_token:t}).catch(function(){}).then(function(){ location.reload(); }); }; }
-  window.__sgOwner=function(){ try{ var s=sess(); return !!(s&&s.email===OWNER); }catch(e){ return false; } };
+  window.__sgOwner=function(){ try{ var s=sess(); return !!(s&&OWNERS.indexOf(s.email)>=0); }catch(e){ return false; } };
   window.__sgBoardUsers=function(){ if(window.__sgOwner()) adminOpen(); };
   window.__sgFull=function(){ try{ var s=sess(); return !!(s&&/^orders@/.test(s.email)&&subTok()&&(localStorage.getItem(FL)||sessionStorage.getItem(FL))==="1"); }catch(e){ return false; } };
   function esc(x){return String(x==null?"":x).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
@@ -194,7 +194,7 @@
   var decided=false, tries=0;
   function run(){
     var s=sess(); if(!s){ return; }                 // not signed in with Microsoft yet: the page's own sign-in handles that
-    if(s.email===OWNER){ decided=true; return; }   // Meir: no second sign-in; "Board users" is in the lead board More menu
+    if(OWNERS.indexOf(s.email)>=0){ decided=true; return; }   // Meir: no second sign-in; "Board users" is in the lead board More menu
     rpc("board_sub_status",{}).then(function(st){
       tries=0;
       try{ var __k="sg_own_scope:"+s.email, __prev=localStorage.getItem(__k)||"", __now=(st&&st.own_scope)||""; if(__now) localStorage.setItem(__k,__now); else localStorage.removeItem(__k); if(__prev!==__now&&(__now==="lookup"||__prev==="lookup")){ location.reload(); return; } }catch(e){}
@@ -211,7 +211,7 @@
   }
   function start(){
     // cover at once for the shared login until the server says who this is (no flash of the board)
-    var s=sess(); if(s&&s.email!==OWNER&&/^orders@/.test(s.email)&&!subTok()) showCover('<div style="text-align:center;color:#5a6b7b;font-size:14px">Checking sign-in…</div>');
+    var s=sess(); if(s&&OWNERS.indexOf(s.email)<0&&/^orders@/.test(s.email)&&!subTok()) showCover('<div style="text-align:center;color:#5a6b7b;font-size:14px">Checking sign-in…</div>');
     run();
     setInterval(function(){ if(!decided||tries>0) run(); },1500);
     setInterval(run,5*60*1000);                      // re-check: a reset or turn-off by Meir takes effect within minutes
