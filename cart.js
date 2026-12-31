@@ -1,4 +1,6 @@
-/* SurgaMed board — Inventory carts -> PayPal invoices (Dec 17, 2026). One cart per customer. Server side: the cart-invoice function (crm/cart-invoice.ts).
+/* Dec 31: a customer's changes on their shared cart link (qty, add, remove, accepted price) are written into this cart on the server, with the holds;
+   items they added show "added by customer". This page picks them up on its next sync (~15s).
+   SurgaMed board — Inventory carts -> PayPal invoices (Dec 17, 2026). One cart per customer. Server side: the cart-invoice function (crm/cart-invoice.ts).
    Dec 23: carts are saved on the server (table crm_carts, one row per cart, the signed-in rep's own) so the computer, phone and installed app
    show the same carts; holds were already server-side (inventory_holds). Each change goes up within ~1s; other devices pick it up within ~15s
    or as soon as the page/app is opened or brought back to the front. Last change wins if two devices edit the same cart at once. */
@@ -260,7 +262,7 @@ window.CART = (function () {
     let body = "";
     if (!c) body = `<div class="empty">No carts yet. Use “Add to cart” on SurgaMed or ShortDated items, or start a cart for a customer with “+ New cart”.</div>`;
     else {
-      body = (c.last ? resultBox(c) : "") + (c.items.length ? c.items.map((i, k) => `<div class="cl"><div class="t">${esc([i.mfg, i.ref].filter(Boolean).join(" "))} — ${esc(i.name)}</div>
+      body = (c.last ? resultBox(c) : "") + (c.items.length ? c.items.map((i, k) => `<div class="cl"><div class="t">${esc([i.mfg, i.ref].filter(Boolean).join(" "))} — ${esc(i.name)}${i.fromCustomer ? ' <span style="font-size:11px;font-weight:700;background:#e2efff;color:#1f4e78;border-radius:5px;padding:1px 6px">added by customer</span>' : ""}</div>
         ${i.holdErr ? `<div class="late">⚠️ ${esc(i.holdErr)}</div>` : `<div class="ok" style="font-size:12px">On hold for this customer</div>`}<div class="phx" data-ph="${k}" style="display:none"></div><div class="mut">${esc(i.account)} · listing #${esc(i.listing_id)}${i.exp && !/^2099/.test(i.exp) ? " · exp " + esc(i.exp) : ""} · ${i.avail} in stock</div>
         ${i.uom ? `<div class="mut">Unit: <b>${esc(i.uom)}</b></div>` : `<div class="row" style="margin-top:6px"><div><label class="late" style="margin:0">Unit of measure (missing on listing)</label><select data-k="${k}" data-f="uomPick"><option value="">Pick…</option>${["EA", "BX", "CS", "PK"].map(u => `<option ${i.uomPick === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>${i.uomPick && i.uomPick !== "EA" ? `<div><label style="margin:0">How many per ${esc(i.uomPick)}</label><input type="number" min="1" data-k="${k}" data-f="uomCount" value="${esc(i.uomCount)}"></div>` : ""}</div>`}
         <div class="g"><div><label style="margin:0">Qty (${esc(lineUom(i) || "unit")})</label><input type="number" min="1" max="${i.avail}" data-k="${k}" data-f="qty" value="${esc(i.qty)}"></div>
@@ -344,8 +346,8 @@ window.CART = (function () {
     let tm; $("#cs").oninput = e => { clearTimeout(tm); tm = setTimeout(() => findCust(e.target.value, d, c), 300); };
     if (!$("#mkDraft")) return;
     $("#mkDraft").onclick = () => { keep(); go(c, false); };
-    $("#mkShare").onclick = async () => { keep(); if (!window.SHARECART) await new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "sharecart.js?v=20261230a"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
-      SHARECART.fromCart({ name: c.form.name || "", email: c.form.email || "", customer_id: c.form.custId || null, items: c.items.map(i => ({ listing_id: String(i.listing_id), qty: Number(i.qty) || 1, price: i.price === "" || i.price == null ? null : Number(i.price), account: i.account, name: i.name })) }); };
+    $("#mkShare").onclick = async () => { keep(); if (!window.SHARECART) await new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "sharecart.js?v=20261231a"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+      SHARECART.fromCart({ board_cart_id: c.id, name: c.form.name || "", email: c.form.email || "", customer_id: c.form.custId || null, items: c.items.map(i => ({ listing_id: String(i.listing_id), qty: Number(i.qty) || 1, price: i.price === "" || i.price == null ? null : Number(i.price), account: i.account, name: i.name })) }); };
     $("#mkSend").onclick = () => { keep(); const err = check(c); if (err) return toast(err);
       $("#confirm").innerHTML = `<div class="res warn">Send invoice for <b>${money(total(c))}</b> to <b>${esc(c.form.email)}</b> now?${c.form.bill && c.form.bill.address_line_1 ? `<div class="mut" style="margin-top:4px">Bill to: ${esc([c.form.bill.company, c.form.bill.name, c.form.bill.address_line_1, c.form.bill.address_line_2, [c.form.bill.city, c.form.bill.state, c.form.bill.postal_code].filter(Boolean).join(" "), c.form.bill.country_code].filter(Boolean).join(", "))}</div>` : '<div class="mut" style="margin-top:4px">No invoice address entered.</div>'} PayPal emails it to the customer right away and the stock comes off DotMed.<div class="row" style="margin-top:8px"><button class="btn acc" id="yes">Yes, send it</button><button class="btn" id="no">Cancel</button></div></div>`;
       $("#yes").onclick = () => go(c, true); $("#no").onclick = () => $("#confirm").innerHTML = ""; };

@@ -45,6 +45,7 @@ window.SHARECART = (() => {
       const { data, error } = await sb.rpc("crm_shared_cart_create", { p_customer_name: n, p_customer_email: e, p_customer_id: c.customer_id || null, p_title: ov.querySelector("#shT").value.trim() || null,
         p_items: ok.map((i) => ({ listing_id: String(i.listing_id), qty: i.qty, price: i.price })) });
       if (error || !data || !data.ok) { b.disabled = false; return toast((error && error.message) || (data && data.error) || "Couldn't create the link"); }
+      if (c.board_cart_id) await sb.rpc("crm_shared_cart_link_board", { p_token: data.token, p_board_cart_id: String(c.board_cart_id) }); // customer changes flow back into this cart
       if (data.skipped) toast(data.skipped + " item(s) were no longer in stock and were left out");
       showLink(data.token, n, e, (CRM.U && CRM.U.MYREP && CRM.U.MYREP.name) || "");
     };

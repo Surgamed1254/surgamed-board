@@ -178,3 +178,12 @@ commit;
 -- (columns can stay; they are unused without the checkout)
 -- Edge: cart-invoice v1.4 added op shop_checkout. To undo, redeploy the v1.3 source (git history of crm/cart-invoice.ts before 2026-12-31),
 --       and revert shop.html to the previous commit.
+
+-- 2026-12-31 customer shared-cart changes sync into the rep's board cart (crm_carts) + holds (inventory_holds)
+-- New: crm_shared_carts.board_cart_id, _shop_board_cart, _shop_sync_board_item, trigger crm_shared_cart_items_sync,
+--      trigger crm_shared_carts_checkout_board (customer checkout -> board cart shows SENT, holds released), crm_shared_cart_link_board.
+-- _shop_hold now skips the soft hold when the cart is linked (old def in crm_backup_fn_20261224 '_shop_hold@2026-12-31-sync').
+-- Backfill made board cart sc17d7118 (Zack Tegels, Meir) with 5 holds.  Undo:
+-- drop trigger if exists crm_shared_cart_items_sync on crm_shared_cart_items; drop trigger if exists crm_shared_carts_checkout_board on crm_shared_carts;
+-- do $$ begin execute (select def from crm_backup_fn_20261224 where name='_shop_hold@2026-12-31-sync'); end $$;
+-- (optional) delete from inventory_holds where cart_id='sc17d7118'; update crm_carts set deleted=true, updated_at=now() where id='sc17d7118';
