@@ -1,4 +1,4 @@
-// Cloud refresh: logs into Microsoft Graph, reads the 4 sales files, writes data.json (month-to-date)
+// Cloud refresh: logs into Microsoft Graph, reads the rep sales files, writes data.json (month-to-date)
 import { writeFileSync, readFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
 
@@ -14,6 +14,9 @@ const REPS = [
   { rep:'Deysi',    user:'dcalvo@surgamed.com', link:'https://netorgft3242511-my.sharepoint.com/:x:/g/personal/dcalvo_surgamed_com/IQB-BC_SvqB2RJhtHUCRkYp_AXgvOY4TjiU9bPaCwHmKkc4?e=se1JTU', path:'Deysi Sales list NEW COMPUTER.xlsx', sheet:'Deysi Sales', basis:'paid' },
   { rep:'Mirian',   user:'malejo@surgamed.com', path:'MIRI - PAYPAL SENT ORDERS.xlsx',        sheet:'Sheet1', basis:'paidflag' },
   { rep:'Jennifer', user:'jlugo@surgamed.com',  path:'Desktop/Jennifer Lugo Saless.xlsx',     sheet:'Invoiced-Sales', basis:'paid' },
+  // Added 12/31/26 (Meir): Jack and Jay. Same sheet layout as the others (PAID = paid date, TOTAL / Total Paid = amount).
+  { rep:'Jack',     user:'jkushnir@surgamed.com', path:'Jack Sales.xlsx', sheet:'Sheet1', basis:'paid' },
+  { rep:'Jay',      user:'mweinreb@surgamed.com', link:'https://netorgft3242511-my.sharepoint.com/:x:/g/personal/mweinreb_surgamed_com/IQANBmBo5ZsJQ56GkumXRp-QAePNmvBE5h8WGqYQaVIqkSA?e=iqlBAI', path:'Microsoft Copilot Chat Files/Documents/Jay Sales OFICIAL.xlsx', sheet:'Sheet1', basis:'paid' },
 ];
 const GOAL_MONTH = 200000; // adjust your team's MONTHLY revenue goal
 
@@ -25,19 +28,28 @@ async function getToken(){
 }
 function shareId(url){ const b=Buffer.from(url,'utf8').toString('base64'); return 'u!'+b.replace(/=+$/,'').replace(/\//g,'_').replace(/\+/g,'-'); }
 async function download(tok, R){
-  let url;
-  if(R.link){
+  // Try the share link first; if it fails (link changed / revoked) fall back to the file path in the owner's OneDrive.
+  const tries=[];
+  if(R.link) tries.push(async()=>{
     const sr = await fetch(`${GRAPH}/shares/${shareId(R.link)}/driveItem?$select=id,parentReference`, { headers:{ Authorization:`Bearer ${tok}` } });
     if(!sr.ok) throw new Error('share '+R.rep+' '+sr.status);
     const si = await sr.json();
-    url = `${GRAPH}/drives/${si.parentReference.driveId}/items/${si.id}/content`;
-  } else {
+    return `${GRAPH}/drives/${si.parentReference.driveId}/items/${si.id}/content`;
+  });
+  if(R.path && R.user) tries.push(async()=>{
     const enc = R.path.split('/').map(encodeURIComponent).join('/');
-    url = `${GRAPH}/users/${encodeURIComponent(R.user)}/drive/root:/${enc}:/content`;
+    return `${GRAPH}/users/${encodeURIComponent(R.user)}/drive/root:/${enc}:/content`;
+  });
+  let lastErr=new Error('no source for '+R.rep);
+  for(const t of tries){
+    try{
+      const url = await t();
+      const r = await fetch(url, { headers:{ Authorization:`Bearer ${tok}` } });
+      if(!r.ok) throw new Error('download '+R.rep+' '+r.status);
+      return Buffer.from(await r.arrayBuffer());
+    }catch(e){ lastErr=e; console.error('source failed:', e.message); }
   }
-  const r = await fetch(url, { headers:{ Authorization:`Bearer ${tok}` } });
-  if(!r.ok) throw new Error('download '+R.rep+' '+r.status);
-  return Buffer.from(await r.arrayBuffer());
+  throw lastErr;
 }
 const EXCEL_EPOCH = Date.UTC(1899,11,30);
 const toDate = v => { if(v==null||v==='') return null; if(v instanceof Date) return v;
