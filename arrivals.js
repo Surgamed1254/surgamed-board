@@ -80,7 +80,7 @@ window.ARRIVALS = (function () {
         <select id="arrCh" title="Where the customer asked"><option value="all">All requests</option><option value="email">✉️ Email requests</option><option value="whatsapp">💬 WhatsApp requests</option></select>
         <select id="arrDays" title="Period"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="3650">All time</option></select>
         <details class="dd" id="arrFilt"><summary class="btn">Inventories <span id="arrFiltN"></span> ▾</summary><div class="ddm">${SRCS.map(([v, l]) => `<label class="ddi"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"}> ${l} <b data-srcn="${v}" class="mut"></b></label>`).join("")}</div></details>
-        <button class="btn" id="arrClosed" title="Items you marked Done or Not relevant — look at them again or reopen them">✓ Closed</button>
+        <button class="btn" id="arrClosed" title="All leads you marked Done or Not relevant — look at them again or reopen them">✓ Done list</button>
         <details class="dd"><summary class="btn" title="More">⋯</summary><div class="ddm ddr"><button class="ddi" id="arrColl">Collapse / expand all customers</button><button class="ddi" id="arrAll">Mark everything shown as seen</button><label class="ddi"><input type="checkbox" id="arrShowMuted"> Show muted Medstock items</label></div></details>
       </span></h2><div id="arrBody" class="mut">Loading…</div></div>`;
     const sc = box.querySelector("#arrScope"), dy = box.querySelector("#arrDays");
@@ -423,9 +423,10 @@ window.ARRIVALS = (function () {
     document.getElementById("arrUndo")?.remove();
     const t = document.createElement("div"); t.id = "arrUndo";
     t.style.cssText = "position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;z-index:9999;display:flex;gap:12px;align-items:center;font-size:14px;box-shadow:0 6px 20px #0005";
-    t.innerHTML = `<span>✓ ${rs.length} item${rs.length === 1 ? "" : "s"} cleared — back only if new stock comes in</span><button style="background:#fff;color:#0f172a;border:0;border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer">Undo</button>`;
+    t.innerHTML = `<span>✓ ${rs.length} item${rs.length === 1 ? "" : "s"} cleared — back only if new stock comes in</span><button style="background:#fff;color:#0f172a;border:0;border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer">Undo</button><button data-seeall style="background:transparent;color:#fff;border:1px solid #fff8;border-radius:8px;padding:5px 10px;font-weight:700;cursor:pointer">See all done</button>`;
     document.body.appendChild(t);
     const tm = setTimeout(() => t.remove(), 8000);
+    t.querySelector("[data-seeall]").onclick = () => { clearTimeout(tm); t.remove(); closedBox(box); };
     t.querySelector("button").onclick = async () => { clearTimeout(tm); t.remove(); await Promise.all(rs.map((r) => sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "clear" }))); draw(box, true); badge(); };
   }
   // menu badge: unseen matches for my customers, on every page's Today link
