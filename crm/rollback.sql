@@ -169,3 +169,4 @@ commit;
 --   delete from crm_soft_holds where note like 'shared cart #%'; drop table if exists public.crm_shared_cart_items, public.crm_shared_carts;
 -- 2026-12-30 · shop_search: partial Ref # ignoring dashes/dots/spaces, Ref matches first (replaces the first version; same signature).
 -- 2026-12-30 · Customer carts: assigned rep can see/answer carts for their customers (_crm_cart_mine, trigger crm_shared_carts_link_customer). Undo: drop trigger crm_shared_carts_link_customer on crm_shared_carts; restore _crm_cart_ok/crm_shared_carts_list from the first shared-carts migration.
+-- 2026-12-30 · _shop_avail counts only strong holds (rep cart holds no longer block customers). Undo: re-add all inventory_holds to the sum.
