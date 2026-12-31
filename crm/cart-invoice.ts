@@ -1,3 +1,5 @@
+// cart-invoice v1.4 (12/31/26): op shop_checkout {token, email, ship_to, dry_run?} - customer checkout from a shared cart link (shop.html): no offers pending,
+//   accepted offer or list price, estimated shipping (shop_ship_estimate), invoice numbered with the sharing rep's initials, sent to the customer, rep gets a WhatsApp.
 // cart-invoice v1.3 (12/28/26): bill_to {name, company, address_line_1/2, city, state, postal_code, country_code} goes on the invoice as the bill-to address.
 // cart-invoice v1.2 (12/17/26, Meir): cart holds (inventory_holds) - stock another rep holds can't be invoiced; the cart's own holds
 //   stay until the invoice is sent or its draft is deleted.
@@ -112,9 +114,81 @@ async function sendInvoice(tok: string, rep: any, invoiceId: string, customerEma
   return { ok: true, invoice_number: num, payer_link: link, stock };
 }
 
+
+// ---- customer checkout from a shared cart link (no sign-in; the cart token is the key) ----
+async function shopCheckout(b: any) {
+  const token = String(b.token ?? ""); if (token.length < 24) return J({ ok: false, error: "This cart link is not valid." }, 400);
+  const { data: c } = await sb.from("crm_shared_carts").select("*").eq("token", token).gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (!c) return J({ ok: false, error: "This cart link is not valid or has expired." }, 404);
+  if (c.checked_out_at) return J({ ok: false, already: true, invoice_number: c.invoice_number, error: "This cart was already checked out" + (c.invoice_number ? " - invoice #" + c.invoice_number + " was emailed to you." : ".") });
+  const email = String(b.email ?? c.customer_email ?? "").trim().toLowerCase();
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return J({ ok: false, error: "Enter the email address the PayPal invoice should go to." }, 400);
+  const st = b.ship_to ?? {}; const cc = String(st.country_code ?? "US").trim().toUpperCase().slice(0, 2) || "US";
+  const si = shipInfo({ ...st, country_code: cc });
+  if (!si || !String(st.city ?? "").trim() || !String(st.postal_code ?? "").trim() || !String(st.name ?? "").trim()) return J({ ok: false, error: "Enter the full shipping address (name, street, city, ZIP)." }, 400);
+  const { data: q } = await sb.rpc("shop_quote", { p_token: token, p_country: cc });
+  if (!q?.ok) return J({ ok: false, error: q?.error ?? "Could not price the cart." }, 400);
+  if (!q.can_checkout) return J({ ok: false, error: q.reason === "offers" ? "Your SurgaMed rep still has to answer your price offers." : q.reason === "unavailable" ? "Some items are no longer available in that quantity." : q.reason === "closed" ? "This cart is closed." : "The cart is empty." }, 400);
+  const { data: rep } = await sb.from("reps").select("id,name,phone,email").is("deleted_at", null).ilike("email", String(c.rep_email ?? "")).maybeSingle();
+  if (!rep) return J({ ok: false, error: "This cart's rep is not set up for invoicing. Please send the cart back to your rep instead." }, 400);
+  const first = String(rep.name).split(/\s+/)[0].toLowerCase();
+  const initials = INIT[first] ?? (String(rep.name).split(/\s+/).filter(Boolean).map((w: string) => w[0]).join("").toUpperCase() + "XX").slice(0, 2);
+  const { data: its } = await sb.from("crm_shared_cart_items").select("listing_id,qty,list_price,offer_price,rep_status").eq("cart_id", c.id);
+  const { data: rows } = await sb.from("listings").select("id,account,name,mfg,model,sku,exp_date,quantity,price,uom,in_stock,status").in("id", (its ?? []).map((x: any) => String(x.listing_id)));
+  const lines: any[] = [], links: any[] = [], problems: string[] = [];
+  for (const it of its ?? []) {
+    const l = (rows ?? []).find((r: any) => String(r.id) === String(it.listing_id)); const qty = Math.floor(Number(it.qty));
+    if (!l || !l.in_stock || l.status !== "running" || !["SurgaMed", "ShortDated Surgical"].includes(l.account) || qty > Number(l.quantity ?? 0) || !(qty >= 1)) { problems.push((l?.model || l?.name || "Listing #" + it.listing_id) + " is no longer available in that quantity."); continue; }
+    const price = it.rep_status === "accepted" && it.offer_price != null ? Number(it.offer_price) : Number(it.list_price ?? l.price ?? 0);
+    const uomUse = uomNorm(l.uom) || "EA";
+    lines.push({ name: lineName({ ...l, uom: uomUse }), description: "Listing # " + l.id, quantity: String(qty), unit_amount: { currency_code: "USD", value: price.toFixed(2) } });
+    links.push({ listing_id: String(l.id), account: l.account, qty, model: l.model || l.sku || null });
+  }
+  if (problems.length || !lines.length) return J({ ok: false, problems, error: problems[0] ?? "The cart is empty." }, 400);
+  const ship = Number(q.shipping) || 0;
+  const note = "Thank you for your order! Shipping on this invoice is an estimate. If the actual shipping costs more, your SurgaMed rep " + rep.name.split(/\s+/)[0] + " will contact you before your order ships.";
+  let number = await nextNumber(initials);
+  const nm = String(st.name).trim();
+  const draft: any = {
+    detail: { currency_code: "USD", ...(number ? { invoice_number: number } : {}), note, memo: "Customer checkout from shared cart #" + c.id },
+    primary_recipients: [{ billing_info: { email_address: email, name: { given_name: nm.split(" ")[0].slice(0, 60), surname: nm.split(" ").slice(1).join(" ").slice(0, 60) || " " }, ...(si.business_name ? { business_name: si.business_name } : {}), address: si.address }, shipping_info: si }],
+    items: lines,
+    ...(ship ? { amount: { breakdown: { shipping: { amount: { currency_code: "USD", value: ship.toFixed(2) } } } } } : {}),
+  };
+  if (b.dry_run) return J({ ok: true, dry_run: true, rep: rep.name, invoice_number: number, quote: q, draft });
+  // lock the cart so a double tap can't make two invoices
+  const { data: lk } = await sb.from("crm_shared_carts").update({ checked_out_at: new Date().toISOString() }).eq("id", c.id).is("checked_out_at", null).select("id");
+  if (!lk?.length) return J({ ok: false, already: true, error: "This cart is already being checked out." });
+  const unlock = async () => { await sb.from("crm_shared_carts").update({ checked_out_at: null }).eq("id", c.id); };
+  const tok = await ppToken(); if (!tok) { await unlock(); return J({ ok: false, error: "Online checkout is not available right now. Please send the cart back to your rep." }, 500); }
+  const H = { Authorization: "Bearer " + tok, "content-type": "application/json" };
+  const mk = async () => { const r = await fetch(PP + "/v2/invoicing/invoices", { method: "POST", headers: H, body: JSON.stringify(draft) }); return [r, await r.json().catch(() => ({}))] as const; };
+  let [r, y]: any = await mk();
+  for (let k = 0; k < 8 && !r.ok && r.status !== 403 && /DUPLICATE|invoice_number/i.test(JSON.stringify(y)); k++) {
+    const m = String(number).match(/^(\d+)([A-Za-z]{2})$/); if (!m) break;
+    number = String(Number(m[1]) + 1).padStart(m[1].length, "0") + m[2]; draft.detail.invoice_number = number; [r, y] = await mk();
+  }
+  if (!r.ok) { await unlock(); return J({ ok: false, error: "Checkout failed (PayPal " + r.status + "). Please send the cart back to your rep instead." }, 502); }
+  const invoiceId = String(y?.id ?? String(y?.href ?? "").split("/").pop() ?? "");
+  await sb.from("invoice_links").insert(links.map((x) => ({ ...x, invoice_id: invoiceId, invoice_number: number || null, rep: rep.name, customer_email: email, status: "pending" })));
+  const s: any = await sendInvoice(tok, rep, invoiceId, email);
+  if (!s.ok) {
+    await fetch(PP + "/v2/invoicing/invoices/" + encodeURIComponent(invoiceId), { method: "DELETE", headers: H }).catch(() => null);
+    await sb.from("invoice_links").delete().eq("invoice_id", invoiceId).eq("status", "pending"); await unlock();
+    return J({ ok: false, error: s.conflicts ? "Some items were just sold to someone else. Please send the cart back to your rep." : "Checkout failed. Please send the cart back to your rep instead." }, 409);
+  }
+  await sb.from("crm_shared_carts").update({ invoice_number: s.invoice_number || number, invoice_id: invoiceId, status: "closed", customer_email: c.customer_email ?? email, updated_at: new Date().toISOString(), last_customer_at: new Date().toISOString() }).eq("id", c.id);
+  await sb.from("crm_soft_holds").delete().eq("note", "shared cart #" + c.id);
+  const total = Number(q.subtotal) + ship;
+  await sb.rpc("crm_notify_rep", { p_phone: c.rep_phone ?? rep.phone ?? "", p_text: "💳 " + (c.customer_name || email) + " checked out their shared cart #" + c.id + ": PayPal invoice #" + (s.invoice_number || number) + " sent to " + email + " for $" + total.toFixed(2) + " (incl. $" + ship.toFixed(2) + " estimated shipping). Ship to: " + [st.name, st.company, st.address_line_1, st.city, st.state, st.postal_code, cc].filter(Boolean).join(", ") });
+  return J({ ok: true, invoice_number: s.invoice_number || number, payer_link: s.payer_link, total });
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   if (req.method !== "POST") return J({ error: "POST only" }, 405);
+  const b = await req.json().catch(() => ({}));
+  if (b?.op === "shop_checkout") return shopCheckout(b);
   // who is calling: a signed-in @surgamed.com rep
   const jwt = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const { data: u } = await sb.auth.getUser(jwt);
@@ -125,7 +199,6 @@ Deno.serve(async (req) => {
   const first = String(rep.name).split(/\s+/)[0].toLowerCase();
   const initials = INIT[first] ?? (String(rep.name).split(/\s+/).filter(Boolean).map((w: string) => w[0]).join("").toUpperCase() + "XX").slice(0, 2);
 
-  const b = await req.json().catch(() => ({}));
   const op = String(b.op ?? "create");
   const tok = b.dry_run ? "dry" : await ppToken(); if (!tok) return J({ error: "PayPal API credentials are not configured." }, 500);
   const H = { Authorization: "Bearer " + tok, "content-type": "application/json" };
@@ -202,3 +275,5 @@ Deno.serve(async (req) => {
   if (s.ok) await releaseHolds(email, cartId);
   return J({ ...s, status: s.ok ? "SENT" : "DRAFT", invoice_id: invoiceId, invoice_number: s.ok ? s.invoice_number : number, warnings });
 });
+
+

@@ -170,3 +170,11 @@ commit;
 -- 2026-12-30 · shop_search: partial Ref # ignoring dashes/dots/spaces, Ref matches first (replaces the first version; same signature).
 -- 2026-12-30 · Customer carts: assigned rep can see/answer carts for their customers (_crm_cart_mine, trigger crm_shared_carts_link_customer). Undo: drop trigger crm_shared_carts_link_customer on crm_shared_carts; restore _crm_cart_ok/crm_shared_carts_list from the first shared-carts migration.
 -- 2026-12-30 · _shop_avail counts only strong holds (rep cart holds no longer block customers). Undo: re-add all inventory_holds to the sum.
+
+-- 2026-12-31 customer checkout on shared cart links (shop.html "Check out & pay with PayPal")
+-- DB: crm_shared_carts.invoice_number/invoice_id/checked_out_at (new columns), shop_ship_estimate(numeric,text), shop_quote(text,text) (new),
+--     shop_cart_get now also returns invoice_number/checked_out.  Undo:
+-- drop function if exists public.shop_quote(text, text); drop function if exists public.shop_ship_estimate(numeric, text);
+-- (columns can stay; they are unused without the checkout)
+-- Edge: cart-invoice v1.4 added op shop_checkout. To undo, redeploy the v1.3 source (git history of crm/cart-invoice.ts before 2026-12-31),
+--       and revert shop.html to the previous commit.

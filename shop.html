@@ -29,11 +29,34 @@ button:disabled{opacity:.5;cursor:default}
 .empty{color:var(--mut);padding:20px;text-align:center}
 .err{background:#fbeaea;color:#991b1b;border-radius:10px;padding:14px}
 #toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:#16202c;color:#fff;padding:10px 16px;border-radius:10px;font-weight:700;display:none;z-index:9;max-width:90vw}
+dialog{border:0;border-radius:14px;padding:0;max-width:520px;width:calc(100vw - 24px);box-shadow:0 20px 60px rgba(0,0,0,.3)}dialog::backdrop{background:rgba(0,0,0,.45)}
+.dlg{padding:16px}.dlg h3{margin:0 0 8px}.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g2 .full{grid-column:1/-1}.dlg input,.dlg select{width:100%}
+select{font:inherit;padding:8px 10px;border:1px solid #b9c4d0;border-radius:8px;background:#fff;color:var(--ink)}
+.est{font-size:13px;color:var(--warn);background:var(--warnb);border-radius:8px;padding:6px 10px;margin-top:6px}
+button.pp{background:#ffc439;border-color:#ffc439;color:#111}
 @media (max-width:520px){input[type=number]{width:90px}}
 </style></head><body>
 <header><div class="in"><h1 id="hTitle">SurgaMed</h1><p id="hSub">Loading your cart…</p></div></header>
 <main id="main"></main>
 <div id="toast"></div>
+<dialog id="co"><form class="dlg" method="dialog" id="coF">
+  <h3>Check out &amp; pay with PayPal</h3>
+  <div class="mut" id="coSum" style="margin-bottom:10px"></div>
+  <div class="g2">
+    <label class="f full">Email for the PayPal invoice<input id="coE" type="email" required autocomplete="email"></label>
+    <label class="f">Ship to (name)<input id="coN" required autocomplete="name"></label>
+    <label class="f">Company / facility<input id="coC" autocomplete="organization"></label>
+    <label class="f full">Street address<input id="coA1" required autocomplete="address-line1"></label>
+    <label class="f full">Suite / floor (optional)<input id="coA2" autocomplete="address-line2"></label>
+    <label class="f">City<input id="coCity" required autocomplete="address-level2"></label>
+    <label class="f">State<input id="coSt" autocomplete="address-level1"></label>
+    <label class="f">ZIP / postal code<input id="coZ" required autocomplete="postal-code"></label>
+    <label class="f">Country<select id="coCC"><option value="US">United States</option><option value="CA">Canada</option><option value="MX">Mexico</option><option value="PR">Puerto Rico</option><option value="IL">Israel</option><option value="AE">United Arab Emirates</option><option value="SA">Saudi Arabia</option><option value="CO">Colombia</option><option value="DO">Dominican Republic</option><option value="GT">Guatemala</option><option value="PE">Peru</option><option value="EC">Ecuador</option><option value="XX">Other…</option></select></label>
+    <label class="f full" id="coOther" style="display:none">Country code (2 letters, e.g. BR)<input id="coCC2" maxlength="2"></label>
+  </div>
+  <div class="est" id="coEst"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button type="button" id="coX">Cancel</button><button type="submit" class="pp" id="coGo">Send me the PayPal invoice</button></div>
+</form></dialog>
 <script>
 (() => {
 const sb = supabase.createClient("https://ecjemcrpbzeocoiwslcu.supabase.co", "sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq", { auth: { persistSession: false, autoRefreshToken: false } });
@@ -42,7 +65,8 @@ const main = document.getElementById("main");
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => n == null || n === "" || isNaN(Number(n)) ? "—" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 let tt; const toast = (m) => { const t = document.getElementById("toast"); t.textContent = m; t.style.display = "block"; clearTimeout(tt); tt = setTimeout(() => t.style.display = "none", 2600); };
-let CART = null, ITEMS = [], RES = [], Q = "", OFF = 0, MORE = false;
+let CART = null, ITEMS = [], RES = [], Q = "", OFF = 0, MORE = false, QUOTE = null, DONE = null;
+const FN = "https://ecjemcrpbzeocoiwslcu.supabase.co/functions/v1/cart-invoice";
 const unitOf = (u) => { u = String(u || "").trim(); return u ? (/^ea/i.test(u) ? "each" : "per " + u) : "each"; };
 const pic = (p) => p ? `<img src="${esc(p)}" loading="lazy" alt="">` : '<div class="ph"></div>';
 const closed = () => CART && CART.status === "closed";
@@ -78,10 +102,24 @@ function render() {
   document.getElementById("hSub").textContent = (CART.customer ? "For " + CART.customer + " · " : "") + "Prepared by " + CART.rep + " at SurgaMed";
   const list = ITEMS.reduce((t, i) => t + i.qty * Number(i.price || 0), 0), withOff = ITEMS.reduce((t, i) => t + i.qty * effPrice(i), 0), offered = ITEMS.reduce((t, i) => t + i.qty * (i.offer != null && i.status !== "declined" ? Number(i.offer) : effPrice(i)), 0);
   const waiting = ITEMS.filter((i) => i.status === "pending").length;
+  const negotiating = ITEMS.some((i) => i.status === "pending" || i.status === "countered"), gone = ITEMS.some((i) => i.gone || i.qty > i.available);
+  const canPay = !closed() && ITEMS.length && !negotiating && !gone && QUOTE && QUOTE.ok;
+  const payBox = !ITEMS.length || closed() ? "" : negotiating ? `<div class="card mut">💬 You have price offers open — once ${esc(CART.rep)} answers them you'll be able to check out and pay online here.</div>`
+    : gone ? `<div class="card mut">Some items are no longer available in that quantity — remove or lower them to check out online.</div>`
+    : canPay ? `<div class="card" style="border-color:#ffc439"><div class="row" style="margin-top:0;align-items:center"><div style="flex:1;min-width:220px">
+        <div>Items <b>${money(QUOTE.subtotal)}</b> · Estimated shipping <b>${money(QUOTE.shipping)}</b>${QUOTE.country && QUOTE.country !== "US" ? " <span class='mut'>(international)</span>" : ""}</div>
+        <div style="font-size:18px;margin-top:2px">Total <b>${money(QUOTE.total)}</b></div>
+        <div class="est">Shipping is an estimate. If the actual shipping costs more, ${esc(CART.rep)} will reach out to you before your order ships.</div></div>
+        <button class="pp" id="pay">Check out &amp; pay with PayPal</button></div></div>` : "";
+  const inv = DONE || (CART.invoice_number ? { invoice_number: CART.invoice_number } : null);
   main.innerHTML = `
-    ${closed() ? `<div class="card">This cart is closed. Please contact ${esc(CART.rep)} if you'd like to make changes.</div>` : CART.status === "submitted" ? `<div class="card" style="border-color:#16a34a">✓ Sent to ${esc(CART.rep)} — they'll review your cart${waiting ? " and your offers" : ""} and get back to you. You can still make changes and send again.</div>` : `<div class="card mut">Add items from our inventory below, change quantities, and make an offer on any item if you'd like a different price. When you're ready, press <b>Send to ${esc(CART.rep)}</b>.</div>`}
+    ${inv ? `<div class="card" style="border-color:#16a34a"><b>✓ Thank you! PayPal invoice #${esc(inv.invoice_number)} ${DONE ? "was sent to " + esc(DONE.email) : "was emailed to you"}.</b>
+      <div class="mut" style="margin-top:4px">${DONE ? "Total " + money(DONE.total) + ". " : ""}You can pay by card or PayPal${DONE && DONE.payer_link ? " right now" : " from the invoice email"}. Shipping is an estimate — if it costs more, ${esc(CART.rep)} will contact you before your order ships.</div>
+      ${DONE && DONE.payer_link ? `<div class="row"><a class="btn" style="background:#ffc439;border-color:#ffc439;color:#111;text-decoration:none" href="${esc(DONE.payer_link)}" target="_blank" rel="noopener">Pay now with PayPal</a></div>` : ""}</div>` : ""}
+    ${closed() && inv ? "" : closed() ? `<div class="card">This cart is closed. Please contact ${esc(CART.rep)} if you'd like to make changes.</div>` : CART.status === "submitted" ? `<div class="card" style="border-color:#16a34a">✓ Sent to ${esc(CART.rep)} — they'll review your cart${waiting ? " and your offers" : ""} and get back to you. You can still make changes and send again.</div>` : `<div class="card mut">Add items from our inventory below, change quantities, and make an offer on any item if you'd like a different price. When you're ready, press <b>Send to ${esc(CART.rep)}</b>.</div>`}
     <h2>Your cart (${ITEMS.length} item${ITEMS.length === 1 ? "" : "s"})</h2>
     ${ITEMS.length ? ITEMS.map(itemCard).join("") : '<div class="card empty">Your cart is empty — search our inventory below to add items.</div>'}
+    ${payBox}
     ${closed() ? "" : `<div class="sum"><div><b>${money(withOff)}</b> <span class="mut">${withOff !== list ? "(list " + money(list) + ")" : "at list price"}${offered !== withOff ? " · " + money(offered) + " with your open offers" : ""}</span></div><span style="flex:1"></span>
       <input id="msg" placeholder="Message for ${esc(CART.rep)} (optional)" value="${esc(CART.message || "")}" style="flex:1;min-width:200px">
       <button class="pri" id="send" ${ITEMS.length ? "" : "disabled"}>Send to ${esc(CART.rep)}</button></div>
@@ -116,9 +154,10 @@ function wire() {
     [q, o, n].forEach((x) => x && x.addEventListener("keydown", (e) => { if (e.key === "Enter") save(); }));
     card.querySelector("[data-rm]")?.addEventListener("click", () => setItem(li, 0, null, null));
   });
-  main.querySelectorAll("[data-acc]").forEach((b) => b.onclick = async () => { b.disabled = true; const { data } = await sb.rpc("shop_cart_accept_counter", { p_token: T, p_item_id: +b.dataset.acc }); if (data && data.ok) { ITEMS = data.items; toast("Accepted"); render(); } else toast((data && data.error) || "Something went wrong"); });
+  main.querySelectorAll("[data-acc]").forEach((b) => b.onclick = async () => { b.disabled = true; const { data } = await sb.rpc("shop_cart_accept_counter", { p_token: T, p_item_id: +b.dataset.acc }); if (data && data.ok) { ITEMS = data.items; toast("Accepted"); await quote(); render(); } else toast((data && data.error) || "Something went wrong"); });
   const s = document.getElementById("send"); if (s) s.onclick = async () => { s.disabled = true; const { data } = await sb.rpc("shop_cart_submit", { p_token: T, p_message: document.getElementById("msg").value });
     if (data && data.ok) { toast("Sent to " + CART.rep); await load(); window.scrollTo({ top: 0, behavior: "smooth" }); } else { s.disabled = false; toast((data && data.error) || "Couldn't send"); } };
+  const pb = document.getElementById("pay"); if (pb) pb.onclick = openCheckout;
   const g = document.getElementById("go"), qi = document.getElementById("q");
   if (g) { g.onclick = () => search(qi.value.trim(), 0); qi.onkeydown = (e) => { if (e.key === "Enter") search(qi.value.trim(), 0); }; }
 }
@@ -127,7 +166,7 @@ async function setItem(li, qty, offer, note) {
   if (error || !data || !data.ok) { toast((error && "Something went wrong") || (data && data.error) || "Couldn't update"); await load(); return; }
   ITEMS = data.items; if (CART.status === "submitted") CART.status = "open"; if (qty > 0) FLASH = li;
   RES.forEach((r) => { const i = ITEMS.find((x) => String(x.listing_id) === String(r.listing_id)); r.in_cart = i ? i.qty : null; });
-  toast(qty <= 0 ? "Removed" : offer != null ? "Saved — your offer goes to " + CART.rep + " when you send the cart" : "Cart updated"); render();
+  toast(qty <= 0 ? "Removed" : offer != null ? "Saved — your offer goes to " + CART.rep + " when you send the cart" : "Cart updated"); await quote(); render();
 }
 async function search(q, off) {
   Q = q; OFF = off; if (!off) { RES = []; drawRes(); }
@@ -138,8 +177,43 @@ async function load() {
   if (!T) { main.innerHTML = '<div class="err">This link is missing its cart code. Please use the full link your SurgaMed rep sent you.</div>'; document.getElementById("hSub").textContent = ""; return; }
   const { data, error } = await sb.rpc("shop_cart_get", { p_token: T });
   if (error || !data || !data.ok) { main.innerHTML = `<div class="err">${esc((data && data.error) || "We couldn't open this cart right now. Please try again in a minute.")}</div>`; document.getElementById("hSub").textContent = ""; return; }
-  CART = data.cart; ITEMS = data.items || []; render();
+  CART = data.cart; ITEMS = data.items || []; await quote(); render();
 }
+let CC = "US";
+async function quote(cc) {
+  if (cc) CC = cc;
+  if (!CART || closed() || !ITEMS.length) { QUOTE = null; return; }
+  const { data } = await sb.rpc("shop_quote", { p_token: T, p_country: CC }); QUOTE = data && data.ok ? { ...data, country: CC } : null;
+}
+const $ = (id) => document.getElementById(id);
+function ccVal() { return $("coCC").value === "XX" ? $("coCC2").value.trim().toUpperCase() : $("coCC").value; }
+async function estDraw() {
+  const cc = ccVal(); if (!/^[A-Z]{2}$/.test(cc)) { $("coEst").textContent = "Enter the 2-letter country code to see the shipping estimate."; return; }
+  await quote(cc); if (!QUOTE) return;
+  $("coSum").innerHTML = `${ITEMS.length} item${ITEMS.length === 1 ? "" : "s"} · ${money(QUOTE.subtotal)} + estimated shipping ${money(QUOTE.shipping)} = <b>${money(QUOTE.total)}</b>. Invoice from ${esc(CART.rep)} at SurgaMed.`;
+  $("coEst").textContent = "Shipping is an estimate. If the actual shipping costs more, " + CART.rep + " will reach out to you before your order ships.";
+}
+function openCheckout() {
+  const d = $("co"); if (!$("coE").value) $("coE").value = CART.customer_email || "";
+  if (!$("coN").value && CART.customer) $("coN").value = CART.customer;
+  $("coCC").value = CC === "US" || [...$("coCC").options].some((o) => o.value === CC) ? CC : "XX";
+  $("coOther").style.display = $("coCC").value === "XX" ? "" : "none";
+  estDraw(); d.showModal();
+}
+$("coX").onclick = () => $("co").close();
+$("coCC").onchange = () => { $("coOther").style.display = $("coCC").value === "XX" ? "" : "none"; estDraw(); };
+$("coCC2").oninput = () => { if ($("coCC2").value.trim().length === 2) estDraw(); };
+$("coF").onsubmit = async (e) => {
+  e.preventDefault(); const go = $("coGo"); const cc = ccVal();
+  if (!/^[A-Z]{2}$/.test(cc)) return toast("Pick the country");
+  go.disabled = true; go.textContent = "Creating your invoice…";
+  const body = { op: "shop_checkout", token: T, email: $("coE").value.trim(), ship_to: { name: $("coN").value.trim(), company: $("coC").value.trim(), address_line_1: $("coA1").value.trim(), address_line_2: $("coA2").value.trim(), city: $("coCity").value.trim(), state: $("coSt").value.trim(), postal_code: $("coZ").value.trim(), country_code: cc } };
+  let r = null; try { const f = await fetch(FN, { method: "POST", headers: { "content-type": "application/json", apikey: "sb_publishable_GhYb1dkRQKdH5oimsnhaYA_A8QYT3Yq" }, body: JSON.stringify(body) }); r = await f.json(); } catch (_e) { r = null; }
+  go.disabled = false; go.textContent = "Send me the PayPal invoice";
+  if (r && r.ok) { $("co").close(); DONE = { ...r, email: body.email }; CART.status = "closed"; CART.invoice_number = r.invoice_number; render(); window.scrollTo({ top: 0, behavior: "smooth" }); if (r.payer_link) window.open(r.payer_link, "_blank", "noopener"); return; }
+  toast((r && r.error) || "Checkout didn't go through. Please try again or send the cart to " + CART.rep + ".");
+  if (r && r.already) { $("co").close(); await load(); }
+};
 load().then(() => { if (CART && !closed()) search("", 0); });
 })();
 </script></body></html>
