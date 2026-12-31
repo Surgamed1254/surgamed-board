@@ -70,8 +70,10 @@ function itemCard(i) {
       <button data-save>Update</button><button data-rm title="Remove from cart">Remove</button></div>`}
   </div></div></div>`;
 }
+let FLASH = null;
 function render() {
   if (!CART) return;
+  const keepY = window.scrollY;
   document.getElementById("hTitle").textContent = CART.title || "Your SurgaMed cart";
   document.getElementById("hSub").textContent = (CART.customer ? "For " + CART.customer + " · " : "") + "Prepared by " + CART.rep + " at SurgaMed";
   const list = ITEMS.reduce((t, i) => t + i.qty * Number(i.price || 0), 0), withOff = ITEMS.reduce((t, i) => t + i.qty * effPrice(i), 0), offered = ITEMS.reduce((t, i) => t + i.qty * (i.offer != null && i.status !== "declined" ? Number(i.offer) : effPrice(i)), 0);
@@ -88,6 +90,8 @@ function render() {
     <div id="res" style="margin-top:10px"></div>`}
     <p class="mut" style="margin-top:24px">Questions? Reply to ${esc(CART.rep)}${CART.rep_email ? ` at <a href="mailto:${esc(CART.rep_email)}">${esc(CART.rep_email)}</a>` : ""}. Prices in USD. Items are subject to availability until invoiced.</p>`;
   wire(); drawRes();
+  window.scrollTo(0, keepY);   // stay where the customer was - a redraw must never make an item look like it vanished
+  if (FLASH) { const el = main.querySelector(`[data-li="${CSS.escape(String(FLASH))}"]`); if (el) { el.style.transition = "background .2s"; el.style.background = "#fef9c3"; setTimeout(() => el.style.background = "", 1200); } FLASH = null; }
 }
 function drawRes() {
   const el = document.getElementById("res"); if (!el) return;
@@ -121,7 +125,7 @@ function wire() {
 async function setItem(li, qty, offer, note) {
   const { data, error } = await sb.rpc("shop_cart_set", { p_token: T, p_listing_id: String(li), p_qty: qty, p_offer: offer, p_note: note || null });
   if (error || !data || !data.ok) { toast((error && "Something went wrong") || (data && data.error) || "Couldn't update"); await load(); return; }
-  ITEMS = data.items; if (CART.status === "submitted") CART.status = "open";
+  ITEMS = data.items; if (CART.status === "submitted") CART.status = "open"; if (qty > 0) FLASH = li;
   RES.forEach((r) => { const i = ITEMS.find((x) => String(x.listing_id) === String(r.listing_id)); r.in_cart = i ? i.qty : null; });
   toast(qty <= 0 ? "Removed" : offer != null ? "Saved — your offer goes to " + CART.rep + " when you send the cart" : "Cart updated"); render();
 }
