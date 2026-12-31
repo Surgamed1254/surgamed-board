@@ -43,7 +43,24 @@ body{ background:radial-gradient(1200px 700px at 80% -10%, #16203a 0%, var(--bg)
 .race{ flex:1; display:flex; flex-direction:column; justify-content:space-around; gap:.15vw; }
 .row{ display:grid; grid-template-columns:2.2vw 1fr auto; align-items:center; gap:.7vw; }
 .rank{ width:2vw; height:2vw; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:1vw; color:#0a0e1a; }
-.r1{ background:linear-gradient(135deg,#fde047,#f59e0b);} .r2{ background:linear-gradient(135deg,#e5e7eb,#9ca3af);} .r3{ background:linear-gradient(135deg,#f0a675,#b4793f);} .r4{ background:#2a3550; color:var(--mut);}
+.r1{ background:linear-gradient(135deg,#fde047,#f59e0b);} .r2{ background:linear-gradient(135deg,#e5e7eb,#9ca3af);} .r3{ background:linear-gradient(135deg,#f0a675,#b4793f);} .r4,.r5,.r6,.r7,.r8{ background:#2a3550; color:var(--mut);}
+/* 5+ reps (Jack and Jay added 12/31/26): compact rows so the whole team fits on one screen */
+.race.dense{ gap:0; }
+.race.dense .row{ grid-template-columns:1.8vw 1fr auto; gap:.6vw; }
+.race.dense .rank{ width:1.6vw; height:1.6vw; font-size:.85vw; }
+.race.dense .bname{ font-size:1.02vw; }
+.race.dense .bsub{ font-size:.72vw; }
+.race.dense .bval{ font-size:1.08vw; }
+.race.dense .bhead{ margin-bottom:.05vw; }
+.race.dense .track{ height:.7vw; }
+.race.dense .sub2{ margin-top:.08vw; gap:.5vw; }
+.race.dense .jtrack{ height:.4vw; }
+.race.dense .jdot{ width:.65vw; height:.65vw; }
+.race.dense .jlab{ font-size:.62vw; }
+.race.dense .m3{ gap:.4vw; }
+.race.dense .m3 .mv{ font-size:.52vw; }
+.race.dense .m3 .mb{ width:.85vw; }
+.race.dense .m3 .ml{ font-size:.5vw; }
 .bhead{ display:flex; justify-content:space-between; align-items:baseline; margin-bottom:.1vw; }
 .bname{ font-size:1.2vw; font-weight:800; }
 .bsub{ font-size:.82vw; color:var(--mut); margin-left:.6vw; font-weight:600;}
@@ -183,6 +200,7 @@ document.getElementById('kpis').innerHTML=cards.map((k,i)=>`<div class="kpi" sty
 cards.forEach((k,i)=>countUp(document.getElementById('kpi'+i),k.val,k.fmt,1400));
 
 const maxRev=Math.max(...S.reps.map(r=>r[1]),1);
+const DENSE=S.reps.length>4; document.getElementById('race').classList.toggle('dense',DENSE); const BH=DENSE?0.62:1;
 const lmM={}; if(LM&&LM.reps)LM.reps.forEach(x=>lmM[x[0]]=x);
 document.getElementById('race').innerHTML=S.reps.map((r,i)=>{
   const c=C[r[0]]||'#64748b';
@@ -195,9 +213,9 @@ document.getElementById('race').innerHTML=S.reps.map((r,i)=>{
   const H3=S.hist3;
   if(H3&&H3.byRep&&H3.byRep[r[0]]&&H3.byRep[r[0]].some(v=>v>0)){
     const vals=H3.byRep[r[0]]; const mx=Math.max.apply(null,vals.concat([1]));
-    trioHtml='<div class="m3">'+vals.map(function(v,k){var op=[.45,.7,1][k];var hh=(0.35+1.25*(v/mx)).toFixed(2);var lab=v>0?(v>=1000?('$'+(v/1000).toFixed(v>=9500?0:1)+'k'):('$'+Math.round(v))):'\u2014';return '<div class="mc"><div class="mv">'+lab+'</div><div class="mb" style="height:'+hh+'vw;background:'+c+';opacity:'+op+'"></div><div class="ml">'+H3.names[k]+'</div></div>';}).join('')+'</div>';
+    trioHtml='<div class="m3">'+vals.map(function(v,k){var op=[.45,.7,1][k];var hh=((0.35+1.25*(v/mx))*BH).toFixed(2);var lab=v>0?(v>=1000?('$'+(v/1000).toFixed(v>=9500?0:1)+'k'):('$'+Math.round(v))):'\u2014';return '<div class="mc"><div class="mv">'+lab+'</div><div class="mb" style="height:'+hh+'vw;background:'+c+';opacity:'+op+'"></div><div class="ml">'+H3.names[k]+'</div></div>';}).join('')+'</div>';
   }
-  return `<div class="row"><div class="rank r${i+1}">${i+1}</div><div><div class="bhead"><div><span class="bname">${r[0]}${flame}</span><span class="bsub">${r[2]} orders${DOT}${r[3].toLocaleString()} units</span></div><div class="bval" style="color:${c}">${money(r[1])}</div></div><div class="track"><div class="fill" id="fill${i}" style="background:linear-gradient(90deg,${c},${c}cc)"></div></div>${subHtml}</div>${trioHtml}</div>`;
+  return `<div class="row"><div class="rank r${Math.min(i+1,8)}">${i+1}</div><div><div class="bhead"><div><span class="bname">${r[0]}${flame}</span><span class="bsub">${r[2]} orders${DOT}${r[3].toLocaleString()} units</span></div><div class="bval" style="color:${c}">${money(r[1])}</div></div><div class="track"><div class="fill" id="fill${i}" style="background:linear-gradient(90deg,${c},${c}cc)"></div></div>${subHtml}</div>${trioHtml}</div>`;
 }).join('');
 setTimeout(()=>S.reps.forEach((r,i)=>{document.getElementById('fill'+i).style.width=(r[1]/maxRev*100)+'%';const jf=document.getElementById('jfill'+i);if(jf){const lm=lmM[r[0]];const lmFull=lm?(lm[1]||0):0;jf.style.width=(lmFull>0?Math.min(100,r[1]/lmFull*100):0)+'%';}}),200);
 
