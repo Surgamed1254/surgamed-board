@@ -187,3 +187,6 @@ commit;
 -- drop trigger if exists crm_shared_cart_items_sync on crm_shared_cart_items; drop trigger if exists crm_shared_carts_checkout_board on crm_shared_carts;
 -- do $$ begin execute (select def from crm_backup_fn_20261224 where name='_shop_hold@2026-12-31-sync'); end $$;
 -- (optional) delete from inventory_holds where cart_id='sc17d7118'; update crm_carts set deleted=true, updated_at=now() where id='sc17d7118';
+
+-- 2026-12-31 Today > New in stock "✓ Closed" view: crm_arrivals_closed(int,text), crm_arrival_reopen(bigint,text,text) (new, read/reopen only).
+-- Undo: drop function if exists public.crm_arrivals_closed(integer, text); drop function if exists public.crm_arrival_reopen(bigint, text, text); revert arrivals.js.

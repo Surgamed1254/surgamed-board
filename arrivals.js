@@ -1,7 +1,7 @@
 // New stock for customers' requests (Dec 23, 2026): open customer requests (wants) whose Ref # matches a listing that came in
 // recently (DotMed SurgaMed / ShortDated by the SKU upload date, Medstock by first seen). Shown on Today; badge on the menu.
 window.ARRIVALS = (function () {
-  const { sb, esc, toast } = CRM;
+  const { sb, esc, toast } = CRM; const money = CRM.money || ((n) => "$" + Number(n || 0).toFixed(2));
   let SCOPE = "mine", DAYS = 14, DATA = [];
   const SRCS = [["SurgaMed", "SurgaMed"], ["ShortDated Surgical", "ShortDated"], ["Medstock", "Medstock"]];
   let HIDE = new Set(); try { HIDE = new Set(JSON.parse(localStorage.getItem("arr.hide") || "[]")); } catch (_e) { }
@@ -80,6 +80,7 @@ window.ARRIVALS = (function () {
         <select id="arrCh" title="Where the customer asked"><option value="all">All requests</option><option value="email">✉️ Email requests</option><option value="whatsapp">💬 WhatsApp requests</option></select>
         <select id="arrDays" title="Period"><option value="1">Today</option><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option><option value="60">Last 60 days</option><option value="3650">All time</option></select>
         <details class="dd" id="arrFilt"><summary class="btn">Inventories <span id="arrFiltN"></span> ▾</summary><div class="ddm">${SRCS.map(([v, l]) => `<label class="ddi"><input type="checkbox" data-src="${v}" ${HIDE.has(v) ? "" : "checked"}> ${l} <b data-srcn="${v}" class="mut"></b></label>`).join("")}</div></details>
+        <button class="btn" id="arrClosed" title="Items you marked Done or Not relevant — look at them again or reopen them">✓ Closed</button>
         <details class="dd"><summary class="btn" title="More">⋯</summary><div class="ddm ddr"><button class="ddi" id="arrColl">Collapse / expand all customers</button><button class="ddi" id="arrAll">Mark everything shown as seen</button><label class="ddi"><input type="checkbox" id="arrShowMuted"> Show muted Medstock items</label></div></details>
       </span></h2><div id="arrBody" class="mut">Loading…</div></div>`;
     const sc = box.querySelector("#arrScope"), dy = box.querySelector("#arrDays");
@@ -100,6 +101,7 @@ window.ARRIVALS = (function () {
     sc.onchange = () => { SCOPE = sc.value; draw(box, true); }; // not remembered: every visit starts on My customers
     box.querySelectorAll("[data-src]").forEach((c) => c.onchange = () => { if (c.checked) HIDE.delete(c.dataset.src); else HIDE.add(c.dataset.src); try { localStorage.setItem("arr.hide", JSON.stringify([...HIDE])); } catch (_e) { } draw(box, false); badge(); });
     dy.onchange = () => { DAYS = +dy.value; try { localStorage.setItem("arr.days", DAYS); } catch (_e) { } draw(box, true); };
+    box.querySelector("#arrClosed").onclick = () => closedBox(box);
     box.querySelector("#arrShowMuted").onchange = (e) => { SHOWMUTED = e.target.checked; draw(box, false); };
     box.querySelector("#arrAll").onclick = async () => { const un = DATA.filter((r) => !r.seen && shown(r)); for (const r of un) await sb.rpc("crm_arrival_mark", { p_want_id: r.want_id, p_listing_id: r.listing_id, p_state: "seen" }); toast(un.length + " marked seen"); draw(box, true); badge(); };
     draw(box, true);
@@ -368,6 +370,55 @@ window.ARRIVALS = (function () {
     };
   }
   // "Done" can be undone for a few seconds
+
+  // ✓ Closed: matches marked Done / Not relevant, with Reopen (puts them back on the list if the stock is still there)
+  async function closedBox(box) {
+    document.getElementById("arrClosedOv")?.remove();
+    const ov = document.createElement("div"); ov.id = "arrClosedOv";
+    ov.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:40px 10px;overflow:auto";
+    const scopeOpts = [...(box.querySelector("#arrScope")?.options || [])].map((o) => `<option value="${esc(o.value)}">${esc(o.textContent)}</option>`).join("");
+    ov.innerHTML = `<div class="box" style="width:min(760px,100%);padding:16px 18px;margin:0">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h3 style="margin:0;flex:1">✓ Closed — taken care of</h3>
+        <select id="clScope">${scopeOpts}</select>
+        <select id="clDays"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="3650">All time</option></select>
+        <input id="clQ" type="search" placeholder="Customer or Ref #" style="width:170px"><button class="btn" id="clX">Close</button></div>
+      <div class="mut" style="font-size:13px;margin:6px 0 10px">Reopen puts the match back on “New in stock” (if the item is still in stock).</div>
+      <div id="clBody" class="mut">Loading…</div></div>`;
+    document.body.appendChild(ov);
+    const $ = (id) => ov.querySelector("#" + id);
+    $("clScope").value = SCOPE; $("clX").onclick = () => ov.remove(); ov.onclick = (e) => { if (e.target === ov) ov.remove(); };
+    let ROWS = [];
+    const paint = () => {
+      const q = $("clQ").value.trim().toLowerCase().replace(/[^a-z0-9@. ]/g, "");
+      const rs = ROWS.filter((r) => !q || [r.customer, r.customer_email, r.ref, r.asked, r.name].join(" ").toLowerCase().replace(/[^a-z0-9@. ]/g, "").includes(q));
+      if (!rs.length) { $("clBody").innerHTML = `<div class="empty">${ROWS.length ? "Nothing matches that search." : "Nothing closed in this period."}</div>`; return; }
+      const groups = {}; rs.forEach((r) => { const k = r.customer_id || r.customer; (groups[k] = groups[k] || []).push(r); });
+      $("clBody").innerHTML = Object.values(groups).map((g) => `<div style="border:1px solid var(--line,#dde3ea);border-radius:10px;padding:8px 10px;margin-bottom:8px">
+        <div style="font-weight:700">${esc(g[0].customer)} <span class="mut" style="font-weight:400">${esc(g[0].customer_email || "")}</span>${g.length > 1 ? ` <button class="btn" data-reall="${esc(g.map((r) => ROWS.indexOf(r)).join(","))}" style="float:right">↺ Reopen all ${g.length}</button>` : ""}</div>
+        ${g.map((r) => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px dashed var(--line,#dde3ea);padding-top:6px;margin-top:6px">
+          <div style="flex:1;min-width:220px"><div>${esc([r.mfg, r.ref].filter(Boolean).join(" "))} — ${esc(r.name || "")}</div>
+          <div class="mut" style="font-size:12px">${r.state === "done" ? "✓ Done" : "✕ Not relevant"} ${esc(CRM.dshort ? CRM.dshort(r.at) : String(r.at).slice(0, 10))}${SCOPE !== "mine" || r.marked_by_name ? " by " + esc(r.marked_by_name || r.marked_by) : ""} · asked: ${esc(r.asked || "")}${r.channel ? " (" + esc(r.channel) + ")" : ""} · ${esc(r.account || "")}
+          ${r.in_stock ? ` · <b style="color:#15803d">${esc(r.quantity)} in stock</b>${r.price != null ? " @ " + money(r.price) : ""}` : ' · <span style="color:#991b1b">no longer in stock</span>'}${r.want_status && r.want_status !== "open" ? " · request " + esc(r.want_status) : ""}</div></div>
+          <button class="btn" data-re="${ROWS.indexOf(r)}">↺ Reopen</button></div>`).join("")}</div>`).join("");
+      const reopen = async (list) => {
+        const res = await Promise.all(list.map((r) => sb.rpc("crm_arrival_reopen", { p_want_id: r.want_id, p_listing_id: String(r.listing_id), p_rep_email: r.marked_by })));
+        const bad = res.filter((x) => x.error || !(x.data && x.data.ok)).length;
+        ROWS = ROWS.filter((r) => !list.includes(r)); paint();
+        toast(bad ? bad + " couldn't be reopened" : list.length === 1 ? "Reopened — it's back on the list" + (list[0].in_stock ? "" : " once it's in stock") : list.length + " reopened");
+        draw(box, true); badge();
+      };
+      $("clBody").querySelectorAll("[data-re]").forEach((b) => b.onclick = () => { b.disabled = true; reopen([ROWS[+b.dataset.re]]); });
+      $("clBody").querySelectorAll("[data-reall]").forEach((b) => b.onclick = () => { b.disabled = true; reopen(b.dataset.reall.split(",").map((i) => ROWS[+i])); });
+    };
+    const load = async () => {
+      $("clBody").innerHTML = "Loading…";
+      const { data, error } = await sb.rpc("crm_arrivals_closed", { p_days: +$("clDays").value, p_scope: $("clScope").value });
+      if (error) { $("clBody").innerHTML = `<div class="empty">Couldn't load: ${esc(error.message)}</div>`; return; }
+      ROWS = data || []; paint();
+    };
+    $("clScope").onchange = load; $("clDays").onchange = load; $("clQ").oninput = paint;
+    load();
+  }
   function undoToast(rs, box) {
     document.getElementById("arrUndo")?.remove();
     const t = document.createElement("div"); t.id = "arrUndo";
