@@ -836,7 +836,9 @@ async function openCustomer(cid,keep){
   let msgs=cu._msgs, tl=cu._tl;
   if(SB && STATE.live){
     let _ids=[cid]; try{ _ids=await waLinkedIds(cid); }catch(e){} try{ const _p10=String(cu.phone||"").replace(/\D/g,"").slice(-10); if(_p10.length>=10){ const _sp=await SB.from("customers").select("id").ilike("phone","%"+_p10); const _extra=(_sp.data||[]).map(x=>x.id); _ids=[...new Set([..._ids,..._extra])]; } }catch(e){} cu._linkedIds=_ids;
-    { const m=await SB.from("messages").select("*").in("customer_id",_ids).is("deleted_at",null).order("ts"); msgs=m.data||[]; }
+    { /* 12/31/26 (Meir): load the NEWEST messages. The old query read oldest-first and the server returns at most 1,000 rows, so a chat with more than 1,000 messages opened on old messages only while the chat list showed the latest one. Now: newest first, up to 2,000, then put back in time order. */
+      let _all=[]; for(let _pg=0;_pg<2;_pg++){ const m=await SB.from("messages").select("*").in("customer_id",_ids).is("deleted_at",null).order("ts",{ascending:false}).range(_pg*1000,_pg*1000+999); const _d=m.data||[]; _all=_all.concat(_d); if(_d.length<1000) break; }
+      msgs=_all.reverse(); }
     const t=await SB.from("timeline_events").select("*").in("customer_id",cu._linkedIds||[cid]).is("deleted_at",null).order("ts",{ascending:false}); tl=t.data||[];
     cu._msgs=msgs; cu._tl=tl;
   }
